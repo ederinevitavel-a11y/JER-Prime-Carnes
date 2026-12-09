@@ -91,7 +91,8 @@ service cloud.firestore {
 
     match /customerFeedbacks/{feedbackId} {
       allow get, list: if isPartner();
-      allow create, update, delete: if isPartner();
+      allow create: if isStoreDoc(request.resource.data) && request.resource.data.status == 'pending';
+      allow update, delete: if isPartner();
     }
   }
 }
