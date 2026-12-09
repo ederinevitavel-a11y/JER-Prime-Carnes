@@ -1202,4 +1202,95 @@ export async function deleteCustomerFeedback(feedbackId: string): Promise<void> 
   }
 }
 
+export async function resetDatabase(actor: ActivePartnerActor): Promise<void> {
+  if (actor.role !== 'admin') {
+    throw new Error('Apenas sócios administradores podem resetar o sistema.');
+  }
+
+  try {
+    const collectionsToClear = [
+      'sales',
+      'stockMovements',
+      'customers',
+      'notifications',
+      'customerFeedbacks',
+      'products',
+      'publicCatalog',
+    ];
+
+    for (const colName of collectionsToClear) {
+      const snap = await getDocs(query(collection(db, colName), where('storeId', '==', STORE_ID), limit(200)));
+      if (!snap.empty) {
+        const batch = writeBatch(db);
+        for (const docSnap of snap.docs) {
+          batch.delete(docSnap.ref);
+        }
+        await batch.commit();
+
+        const nextSnap = await getDocs(query(collection(db, colName), where('storeId', '==', STORE_ID), limit(200)));
+        if (!nextSnap.empty) {
+          const batch2 = writeBatch(db);
+          for (const docSnap of nextSnap.docs) {
+            batch2.delete(docSnap.ref);
+          }
+          await batch2.commit();
+        }
+      }
+    }
+
+    await seedInitialProducts(actor);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'system/reset');
+  }
+}
+
+export async function wipeTestRecordsIfNeeded(actor: ActivePartnerActor): Promise<void> {
+  const wipedKey = 'jer_db_wiped_v5';
+  if (localStorage.getItem(wipedKey) === 'true') return;
+
+  try {
+    const collectionsToClear = [
+      'sales',
+      'stockMovements',
+      'customers',
+      'notifications',
+      'customerFeedbacks',
+    ];
+
+    for (const colName of collectionsToClear) {
+      const snap = await getDocs(query(collection(db, colName), where('storeId', '==', STORE_ID), limit(200)));
+      if (!snap.empty) {
+        const batch = writeBatch(db);
+        for (const docSnap of snap.docs) {
+          batch.delete(docSnap.ref);
+        }
+        await batch.commit();
+      }
+    }
+
+    const productsSnap = await getDocs(query(collection(db, 'products'), where('storeId', '==', STORE_ID)));
+    if (!productsSnap.empty) {
+      const pBatch = writeBatch(db);
+      for (const docSnap of productsSnap.docs) {
+        pBatch.update(docSnap.ref, { stockKg: 0, updatedAt: serverTimestamp() });
+      }
+      await pBatch.commit();
+    }
+
+    const catalogSnap = await getDocs(query(collection(db, 'publicCatalog'), where('storeId', '==', STORE_ID)));
+    if (!catalogSnap.empty) {
+      const cBatch = writeBatch(db);
+      for (const docSnap of catalogSnap.docs) {
+        cBatch.update(docSnap.ref, { inStock: false, updatedAt: serverTimestamp() });
+      }
+      await cBatch.commit();
+    }
+
+    localStorage.setItem(wipedKey, 'true');
+  } catch (error) {
+    console.error('Wipe test records error:', error);
+  }
+}
+
+
 

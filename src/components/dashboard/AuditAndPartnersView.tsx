@@ -48,6 +48,8 @@ export function AuditAndPartnersView({
     text: string;
   } | null>(null);
 
+
+
   const uniqueMovementPerformers = useMemo(() => {
     const map = new Map<string, string>();
     for (const m of movements) {
@@ -150,6 +152,8 @@ export function AuditAndPartnersView({
           Rastreamento imutável de quem executou cada entrada, saída rápida, venda ou ajuste no estoque.
         </p>
       </div>
+
+
 
       {/* 3 Partners Governance Section */}
       <div className="bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-xl p-4 sm:p-6 space-y-5">

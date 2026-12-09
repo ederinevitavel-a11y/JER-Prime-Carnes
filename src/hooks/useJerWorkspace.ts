@@ -16,6 +16,7 @@ import {
   seedInitialProducts,
   syncDefaultPackagePricingIfOldSeed,
   syncUserSessionAndCheckPartner,
+  wipeTestRecordsIfNeeded,
   type ActivePartnerActor,
 } from '../services/firestoreService';
 import {
@@ -121,6 +122,10 @@ export function useJerWorkspace() {
   useEffect(() => {
     if (!authReady || !user || !isPartner) {
       return;
+    }
+
+    if (actor) {
+      void wipeTestRecordsIfNeeded(actor);
     }
 
     setDataLoading(true);
