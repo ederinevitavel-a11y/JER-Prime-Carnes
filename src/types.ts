@@ -118,8 +118,7 @@ export interface Customer {
   storeId: string;
   name: string;
   phone: string;
-  email: string;
-  document: string;
+  purchasedCut: string;
   neighborhood: string;
   city: string;
   segment: CustomerSegment;

@@ -57,7 +57,7 @@ export function MonthlyReportsView({ products, sales }: MonthlyReportsViewProps)
         cost: 0,
         profit: 0,
         marginPct: 0,
-        avgPricePerKg: p.pricePerKg,
+        avgPricePerKg: 0,
         currentStockKg: p.stockKg,
       });
     }
@@ -72,7 +72,7 @@ export function MonthlyReportsView({ products, sales }: MonthlyReportsViewProps)
         cost: 0,
         profit: 0,
         marginPct: 0,
-        avgPricePerKg: s.unitPricePerKg,
+        avgPricePerKg: 0,
         currentStockKg: 0,
       };
       existing.salesCount += 1;
@@ -87,7 +87,7 @@ export function MonthlyReportsView({ products, sales }: MonthlyReportsViewProps)
       .map((row) => ({
         ...row,
         marginPct: row.revenue > 0 ? (row.profit / row.revenue) * 100 : 0,
-        avgPricePerKg: row.kgSold > 0 ? row.revenue / row.kgSold : row.avgPricePerKg,
+        avgPricePerKg: row.kgSold > 0 ? row.revenue / row.kgSold : 0,
       }))
       .sort((a, b) => b.revenue - a.revenue);
   }, [products, monthSales]);
@@ -214,7 +214,13 @@ export function MonthlyReportsView({ products, sales }: MonthlyReportsViewProps)
         <h3 className="text-sm font-bold text-stone-900 dark:text-stone-100 capitalize">
           Comparativo por Produto · {getMonthLabel(selectedMonth)}
         </h3>
-        <MonthlyRevenueProfitChart data={productComparisonChart} />
+        {totals.salesCount > 0 ? (
+          <MonthlyRevenueProfitChart data={productComparisonChart} />
+        ) : (
+          <p className="text-xs text-stone-400 dark:text-stone-500 py-6 text-center">
+            Nenhuma venda registrada para compor o comparativo deste mês.
+          </p>
+        )}
       </div>
 
       {/* Product Performance Cards (Mobile) + Table (Desktop) */}
@@ -228,9 +234,20 @@ export function MonthlyReportsView({ products, sales }: MonthlyReportsViewProps)
           </span>
         </div>
 
-        {/* Mobile Cards */}
-        <div className="md:hidden divide-y divide-stone-100 dark:divide-stone-800">
-          {productRows.map((row) => (
+        {totals.salesCount === 0 ? (
+          <div className="p-10 text-center space-y-1.5">
+            <p className="text-sm font-semibold text-stone-800 dark:text-stone-200">
+              Nenhuma venda registrada em {getMonthLabel(selectedMonth)}
+            </p>
+            <p className="text-xs text-stone-500 dark:text-stone-400">
+              O detalhamento de performance por corte está zerado para o início das atividades.
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Mobile Cards */}
+            <div className="md:hidden divide-y divide-stone-100 dark:divide-stone-800">
+              {productRows.map((row) => (
             <div key={row.productId} className="p-4 space-y-3 text-xs">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -262,7 +279,7 @@ export function MonthlyReportsView({ products, sales }: MonthlyReportsViewProps)
                 <div>
                   <p className="text-[11px] text-stone-400">Custo · Preço Médio</p>
                   <p className="font-mono-tabular text-stone-600 dark:text-stone-300">
-                    {formatBRL(row.cost)} · {formatBRL(row.avgPricePerKg)}
+                    {formatBRL(row.cost)} · {row.salesCount > 0 ? formatBRL(row.avgPricePerKg) : '—'}
                   </p>
                 </div>
                 <div>
@@ -340,7 +357,7 @@ export function MonthlyReportsView({ products, sales }: MonthlyReportsViewProps)
                     {formatKg(row.kgSold)}
                   </td>
                   <td className="py-3.5 px-4 text-right font-mono-tabular text-stone-600 dark:text-stone-300">
-                    {formatBRL(row.avgPricePerKg)}
+                    {row.salesCount > 0 ? formatBRL(row.avgPricePerKg) : '—'}
                   </td>
                   <td className="py-3.5 px-4 text-right font-mono-tabular font-semibold text-stone-900 dark:text-stone-100">
                     {formatBRL(row.revenue)}
@@ -393,7 +410,9 @@ export function MonthlyReportsView({ products, sales }: MonthlyReportsViewProps)
             </tfoot>
           </table>
         </div>
-      </div>
-    </div>
-  );
+      </>
+    )}
+  </div>
+</div>
+);
 }

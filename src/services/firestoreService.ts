@@ -886,8 +886,7 @@ export async function saveCustomer(params: {
   id?: string;
   name: string;
   phone: string;
-  email: string;
-  document: string;
+  purchasedCut: string;
   neighborhood: string;
   city: string;
   segment: CustomerSegment;
@@ -900,8 +899,7 @@ export async function saveCustomer(params: {
       await updateDoc(doc(db, 'customers', params.id), {
         name: clampStr(params.name, BLUEPRINT_LIMITS.CUSTOMER_NAME_MAX),
         phone: clampStr(params.phone, 30),
-        email: clampStr(params.email, 120),
-        document: clampStr(params.document, 24),
+        purchasedCut: clampStr(params.purchasedCut, 80),
         neighborhood: clampStr(params.neighborhood, 80),
         city: clampStr(params.city, 80),
         segment: params.segment,
@@ -914,8 +912,7 @@ export async function saveCustomer(params: {
         storeId: STORE_ID,
         name: clampStr(params.name, BLUEPRINT_LIMITS.CUSTOMER_NAME_MAX),
         phone: clampStr(params.phone, 30),
-        email: clampStr(params.email, 120),
-        document: clampStr(params.document, 24),
+        purchasedCut: clampStr(params.purchasedCut, 80),
         neighborhood: clampStr(params.neighborhood, 80),
         city: clampStr(params.city, 80),
         segment: params.segment,

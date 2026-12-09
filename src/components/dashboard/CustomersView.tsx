@@ -97,13 +97,28 @@ export function CustomersView({
   const [form, setForm] = useState({
     name: '',
     phone: '',
-    email: '',
-    document: '',
+    purchasedCut: '',
     neighborhood: '',
     city: '',
     segment: 'Cliente Final' as CustomerSegment,
     notes: '',
   });
+
+  const customerCutOptions = useMemo(() => {
+    const list = Array.from(new Set(products.map((p) => p.name.trim()).filter(Boolean)));
+    if (list.length === 0) {
+      list.push('Picanha Black', 'Contrafilé 1953');
+    }
+    const standard = [
+      ...list,
+      'Picanha Black & Contrafilé 1953',
+      'Ainda não comprei',
+    ];
+    if (form.purchasedCut && !standard.includes(form.purchasedCut)) {
+      standard.push(form.purchasedCut);
+    }
+    return standard;
+  }, [products, form.purchasedCut]);
 
   // Compute CRM purchase breakdown per customer from live sales
   const crmByCustomerId = useMemo(() => {
@@ -225,7 +240,7 @@ export function CustomersView({
       return (
         c.name.toLowerCase().includes(q) ||
         c.phone.toLowerCase().includes(q) ||
-        c.email.toLowerCase().includes(q) ||
+        c.purchasedCut.toLowerCase().includes(q) ||
         c.city.toLowerCase().includes(q) ||
         ownerName.includes(q) ||
         boughtNames.includes(q)
@@ -418,8 +433,7 @@ export function CustomersView({
     setForm({
       name: '',
       phone: '',
-      email: '',
-      document: '',
+      purchasedCut: '',
       neighborhood: '',
       city: '',
       segment: 'Cliente Final',
@@ -434,8 +448,7 @@ export function CustomersView({
     setForm({
       name: customer.name,
       phone: customer.phone,
-      email: customer.email,
-      document: customer.document,
+      purchasedCut: customer.purchasedCut || '',
       neighborhood: customer.neighborhood,
       city: customer.city,
       segment: customer.segment,
@@ -1224,9 +1237,14 @@ export function CustomersView({
                     </div>
 
                     <div className="space-y-1 text-[11px]">
-                      {(customer.phone || customer.email) && (
+                      {customer.phone && (
                         <p className="text-stone-500 dark:text-stone-400 truncate">
-                          {[customer.phone, customer.email].filter(Boolean).join(' · ')}
+                          {customer.phone}
+                        </p>
+                      )}
+                      {customer.purchasedCut && (
+                        <p className="text-red-800 dark:text-red-400 font-medium truncate">
+                          Carne: {customer.purchasedCut}
                         </p>
                       )}
                       <p
@@ -1340,7 +1358,7 @@ export function CustomersView({
                         </td>
                         <td className="py-3.5 px-4 text-stone-600 dark:text-stone-300">
                           <p className="font-mono-tabular">{customer.phone || '—'}</p>
-                          <p className="text-[11px] text-stone-400">{customer.email || '—'}</p>
+                          <p className="text-[11px] text-stone-500 dark:text-stone-400 font-medium">{customer.purchasedCut || '—'}</p>
                         </td>
                         <td className="py-3.5 px-4 max-w-xs">
                           <p
@@ -1461,7 +1479,7 @@ export function CustomersView({
                 <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 break-words">
                   {[
                     selectedCrmCustomer.phone,
-                    selectedCrmCustomer.email,
+                    selectedCrmCustomer.purchasedCut ? `Carne: ${selectedCrmCustomer.purchasedCut}` : '',
                     [selectedCrmCustomer.neighborhood, selectedCrmCustomer.city]
                       .filter(Boolean)
                       .join(', '),
@@ -1878,30 +1896,22 @@ export function CustomersView({
                 />
               </div>
 
-              <div>
+              <div className="sm:col-span-2">
                 <label className="block text-xs font-medium text-stone-600 dark:text-stone-300 mb-1">
-                  E-mail
+                  Qual corte você comprou?
                 </label>
-                <input
-                  type="email"
-                  maxLength={120}
-                  value={form.email}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                <select
+                  value={form.purchasedCut}
+                  onChange={(e) => setForm({ ...form, purchasedCut: e.target.value })}
                   className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-stone-900 dark:text-stone-100 text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-stone-600 dark:text-stone-300 mb-1">
-                  CPF / CNPJ (opcional)
-                </label>
-                <input
-                  type="text"
-                  maxLength={24}
-                  value={form.document}
-                  onChange={(e) => setForm({ ...form, document: e.target.value })}
-                  className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-stone-900 dark:text-stone-100 font-mono-tabular text-sm"
-                />
+                >
+                  <option value="">Selecione o corte comprado...</option>
+                  {customerCutOptions.map((cutName) => (
+                    <option key={cutName} value={cutName}>
+                      {cutName}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div>
