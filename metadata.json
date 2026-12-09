@@ -1,0 +1,6 @@
+{
+  "name": "JER PRIME CARNES",
+  "description": "Plataforma de gestão de estoque, saídas rápidas, relatórios mensais, clientes e vitrine de carnes nobres da JER PRIME CARNES.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

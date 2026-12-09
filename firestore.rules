@@ -1,0 +1,544 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 4 / Phase 4.1: Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Phase 3: Global Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email is string;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailKey(emailKey) {
+      return emailKey is string && emailKey.size() >= 3 && emailKey.size() <= 120 && emailKey.matches('^[^/\\s]+@[^/\\s]+\\.[^/\\s]+$');
+    }
+
+    function isStoreDoc(data) {
+      return data.storeId is string && data.storeId == 'jer-prime-carnes';
+    }
+
+    function isBootstrapAdmin() {
+      return isVerified() && request.auth.token.email in [
+        'ederinevitavel@gmail.com',
+        'rafa-cnunes@hotmail.com',
+        'jaison.man@hotmail.com'
+      ];
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerified() &&
+        request.auth.token.email is string &&
+        exists(/databases/$(database)/documents/partners/$(request.auth.token.email)) &&
+        get(/databases/$(database)/documents/partners/$(request.auth.token.email)).data.active == true &&
+        get(/databases/$(database)/documents/partners/$(request.auth.token.email)).data.role == 'admin'
+      );
+    }
+
+    function isPartner() {
+      return isBootstrapAdmin() || (
+        isVerified() &&
+        request.auth.token.email is string &&
+        exists(/databases/$(database)/documents/partners/$(request.auth.token.email)) &&
+        get(/databases/$(database)/documents/partners/$(request.auth.token.email)).data.active == true
+      );
+    }
+
+    // Entity Validators (Pillar 2: Validation Blueprints)
+    function isValidPartner(data) {
+      return data.keys().hasAll([
+        'email', 'name', 'role', 'title', 'active', 'storeId', 'createdByUid', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'email', 'name', 'role', 'title', 'active', 'storeId', 'createdByUid', 'createdAt', 'updatedAt'
+      ]) &&
+      isStoreDoc(data) &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+      data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+      data.role in ['admin', 'partner'] &&
+      data.title is string && data.title.size() >= 2 && data.title.size() <= 60 &&
+      data.active is bool &&
+      isValidId(data.createdByUid) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+        'uid', 'email', 'displayName', 'storeId', 'createdAt', 'lastLoginAt'
+      ]) && data.keys().hasOnly([
+        'uid', 'email', 'displayName', 'photoURL', 'storeId', 'createdAt', 'lastLoginAt'
+      ]) &&
+      isStoreDoc(data) &&
+      data.uid is string && data.uid == request.auth.uid && isValidId(data.uid) &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+      data.email.lower() == request.auth.token.email.lower() &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+      (!data.keys().hasAny(['photoURL']) || (data.photoURL is string && data.photoURL.size() <= 500 && (data.photoURL == '' || data.photoURL.matches('^https?://.*')))) &&
+      data.createdAt is timestamp &&
+      data.lastLoginAt is timestamp;
+    }
+
+    function isValidPublicCatalogItem(data) {
+      return data.keys().hasAll([
+        'id', 'storeId', 'name', 'subtitle', 'category', 'description', 'pricePerKg',
+        'unitLabel', 'origin', 'marblingGrade', 'imageUrl', 'inStock', 'featured',
+        'published', 'updatedByUid', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'storeId', 'name', 'subtitle', 'category', 'description', 'pricePerKg',
+        'unitLabel', 'origin', 'marblingGrade', 'imageUrl', 'inStock', 'featured',
+        'published', 'updatedByUid', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isStoreDoc(data) &&
+      data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+      data.subtitle is string && data.subtitle.size() <= 120 &&
+      data.category is string && data.category.size() <= 50 &&
+      data.description is string && data.description.size() <= 500 &&
+      data.pricePerKg is number && data.pricePerKg > 0 && data.pricePerKg <= 100000 &&
+      data.unitLabel is string && data.unitLabel.size() >= 1 && data.unitLabel.size() <= 20 &&
+      data.origin is string && data.origin.size() <= 80 &&
+      data.marblingGrade is string && data.marblingGrade.size() <= 40 &&
+      data.imageUrl is string && data.imageUrl.size() <= 500 && (data.imageUrl == '' || data.imageUrl.matches('^(/|https?://).*')) &&
+      data.inStock is bool &&
+      data.featured is bool &&
+      data.published is bool &&
+      data.updatedByUid is string && data.updatedByUid == request.auth.uid && isValidId(data.updatedByUid) &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+        'id', 'storeId', 'sku', 'name', 'subtitle', 'category', 'description',
+        'origin', 'marblingGrade', 'imageUrl', 'stockKg', 'minStockKg',
+        'costPerKg', 'pricePerKg', 'supplier', 'batchCode', 'featured', 'active',
+        'createdByUid', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'storeId', 'sku', 'name', 'subtitle', 'category', 'description',
+        'origin', 'marblingGrade', 'imageUrl', 'stockKg', 'minStockKg',
+        'costPerKg', 'pricePerKg', 'supplier', 'batchCode', 'featured', 'active',
+        'createdByUid', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isStoreDoc(data) &&
+      isValidId(data.sku) && data.sku.size() <= 32 &&
+      data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+      data.subtitle is string && data.subtitle.size() <= 120 &&
+      data.category is string && data.category.size() <= 50 &&
+      data.description is string && data.description.size() <= 500 &&
+      data.origin is string && data.origin.size() <= 80 &&
+      data.marblingGrade is string && data.marblingGrade.size() <= 40 &&
+      data.imageUrl is string && data.imageUrl.size() <= 500 && (data.imageUrl == '' || data.imageUrl.matches('^(/|https?://).*')) &&
+      data.stockKg is number && data.stockKg >= 0 && data.stockKg <= 1000000 &&
+      data.minStockKg is number && data.minStockKg >= 0 && data.minStockKg <= 100000 &&
+      data.costPerKg is number && data.costPerKg >= 0 && data.costPerKg <= 100000 &&
+      data.pricePerKg is number && data.pricePerKg > 0 && data.pricePerKg <= 100000 &&
+      data.supplier is string && data.supplier.size() <= 80 &&
+      data.batchCode is string && data.batchCode.size() <= 40 &&
+      data.featured is bool &&
+      data.active is bool &&
+      isValidId(data.createdByUid) &&
+      data.updatedByUid is string && data.updatedByUid == request.auth.uid && isValidId(data.updatedByUid) &&
+      data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 80 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidCustomer(data) {
+      return data.keys().hasAll([
+        'storeId', 'name', 'phone', 'email', 'document', 'neighborhood', 'city',
+        'segment', 'notes', 'totalSpent', 'totalKgBought', 'ordersCount',
+        'createdByUid', 'createdByName', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'storeId', 'name', 'phone', 'email', 'document', 'neighborhood', 'city',
+        'segment', 'notes', 'totalSpent', 'totalKgBought', 'ordersCount',
+        'createdByUid', 'createdByName', 'createdAt', 'updatedAt'
+      ]) &&
+      isStoreDoc(data) &&
+      data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+      data.phone is string && data.phone.size() <= 30 &&
+      data.email is string && data.email.size() <= 120 &&
+      data.document is string && data.document.size() <= 24 &&
+      data.neighborhood is string && data.neighborhood.size() <= 80 &&
+      data.city is string && data.city.size() <= 80 &&
+      data.segment in ['Cliente Final', 'Churrascaria', 'Restaurante', 'Emporio'] &&
+      data.notes is string && data.notes.size() <= 300 &&
+      data.totalSpent is number && data.totalSpent >= 0 && data.totalSpent <= 100000000 &&
+      data.totalKgBought is number && data.totalKgBought >= 0 && data.totalKgBought <= 1000000 &&
+      data.ordersCount is number && data.ordersCount >= 0 && data.ordersCount <= 1000000 &&
+      isValidId(data.createdByUid) &&
+      data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 80 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidSale(data) {
+      return data.keys().hasAll([
+        'storeId', 'orderRef', 'productId', 'productName', 'customerId', 'customerName',
+        'saleType', 'paymentMethod', 'quantityKg', 'unitPricePerKg', 'unitCostPerKg',
+        'totalRevenue', 'totalCost', 'profit', 'saleDate', 'saleMonth', 'notes',
+        'performedByUid', 'performedByName', 'performedByEmail', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'storeId', 'orderRef', 'productId', 'productName', 'customerId', 'customerName',
+        'saleType', 'paymentMethod', 'quantityKg', 'unitPricePerKg', 'unitCostPerKg',
+        'totalRevenue', 'totalCost', 'profit', 'saleDate', 'saleMonth', 'notes',
+        'performedByUid', 'performedByName', 'performedByEmail', 'createdAt'
+      ]) &&
+      isStoreDoc(data) &&
+      isValidId(data.orderRef) && data.orderRef.size() <= 40 &&
+      isValidId(data.productId) && data.productId.size() <= 64 &&
+      data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 80 &&
+      data.customerId is string && data.customerId.size() <= 64 &&
+      data.customerName is string && data.customerName.size() <= 100 &&
+      data.saleType in ['standard_sale', 'quick_exit'] &&
+      data.paymentMethod in ['PIX', 'Cartao Credito', 'Cartao Debito', 'Dinheiro', 'Faturado'] &&
+      data.quantityKg is number && data.quantityKg > 0 && data.quantityKg <= 100000 &&
+      data.unitPricePerKg is number && data.unitPricePerKg > 0 && data.unitPricePerKg <= 100000 &&
+      data.unitCostPerKg is number && data.unitCostPerKg >= 0 && data.unitCostPerKg <= 100000 &&
+      data.totalRevenue is number && data.totalRevenue > 0 && data.totalRevenue <= 10000000 &&
+      data.totalCost is number && data.totalCost >= 0 && data.totalCost <= 10000000 &&
+      data.profit is number && data.profit >= -10000000 && data.profit <= 10000000 &&
+      data.saleDate is string && data.saleDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+      data.saleMonth is string && data.saleMonth.matches('^[0-9]{4}-[0-9]{2}$') &&
+      data.notes is string && data.notes.size() <= 240 &&
+      data.performedByUid is string && data.performedByUid == request.auth.uid && isValidId(data.performedByUid) &&
+      data.performedByName is string && data.performedByName.size() >= 1 && data.performedByName.size() <= 80 &&
+      data.performedByEmail is string && data.performedByEmail.size() >= 3 && data.performedByEmail.size() <= 120 &&
+      data.performedByEmail.lower() == request.auth.token.email.lower() &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidStockMovement(data) {
+      return data.keys().hasAll([
+        'storeId', 'productId', 'productName', 'type', 'quantityDeltaKg',
+        'previousStockKg', 'newStockKg', 'unitCostPerKg', 'unitPricePerKg',
+        'reason', 'saleId', 'performedByUid', 'performedByName', 'performedByEmail', 'createdAt'
+      ]) && data.keys().hasOnly([
+        'storeId', 'productId', 'productName', 'type', 'quantityDeltaKg',
+        'previousStockKg', 'newStockKg', 'unitCostPerKg', 'unitPricePerKg',
+        'reason', 'saleId', 'performedByUid', 'performedByName', 'performedByEmail', 'createdAt'
+      ]) &&
+      isStoreDoc(data) &&
+      isValidId(data.productId) && data.productId.size() <= 64 &&
+      data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 80 &&
+      data.type in ['entry', 'sale', 'quick_exit', 'adjustment', 'loss'] &&
+      data.quantityDeltaKg is number && data.quantityDeltaKg != 0 && data.quantityDeltaKg >= -100000 && data.quantityDeltaKg <= 100000 &&
+      data.previousStockKg is number && data.previousStockKg >= 0 && data.previousStockKg <= 1000000 &&
+      data.newStockKg is number && data.newStockKg >= 0 && data.newStockKg <= 1000000 &&
+      data.unitCostPerKg is number && data.unitCostPerKg >= 0 && data.unitCostPerKg <= 100000 &&
+      data.unitPricePerKg is number && data.unitPricePerKg >= 0 && data.unitPricePerKg <= 100000 &&
+      data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 240 &&
+      data.saleId is string && data.saleId.size() <= 64 &&
+      data.performedByUid is string && data.performedByUid == request.auth.uid && isValidId(data.performedByUid) &&
+      data.performedByName is string && data.performedByName.size() >= 1 && data.performedByName.size() <= 80 &&
+      data.performedByEmail is string && data.performedByEmail.size() >= 3 && data.performedByEmail.size() <= 120 &&
+      data.performedByEmail.lower() == request.auth.token.email.lower() &&
+      data.createdAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+        'storeId', 'productId', 'productName', 'currentStockKg', 'minStockKg',
+        'severity', 'status', 'message', 'triggeredByUid', 'triggeredByName',
+        'acknowledgedByUid', 'acknowledgedByName', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'storeId', 'productId', 'productName', 'currentStockKg', 'minStockKg',
+        'severity', 'status', 'message', 'triggeredByUid', 'triggeredByName',
+        'acknowledgedByUid', 'acknowledgedByName', 'createdAt', 'updatedAt'
+      ]) &&
+      isStoreDoc(data) &&
+      isValidId(data.productId) && data.productId.size() <= 64 &&
+      data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 80 &&
+      data.currentStockKg is number && data.currentStockKg >= 0 &&
+      data.minStockKg is number && data.minStockKg >= 0 &&
+      data.severity in ['warning', 'critical'] &&
+      data.status in ['unread', 'acknowledged', 'resolved'] &&
+      data.message is string && data.message.size() >= 4 && data.message.size() <= 240 &&
+      isValidId(data.triggeredByUid) &&
+      data.triggeredByName is string && data.triggeredByName.size() >= 1 && data.triggeredByName.size() <= 80 &&
+      data.acknowledgedByUid is string && data.acknowledgedByUid.size() <= 128 &&
+      data.acknowledgedByName is string && data.acknowledgedByName.size() <= 80 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidCustomerFeedback(data) {
+      return data.keys().hasAll([
+        'id', 'storeId', 'customerName', 'phone', 'normalizedPhone', 'purchasedCut', 'rating',
+        'message', 'status', 'linkedCustomerId', 'linkedCustomerName',
+        'assignedPartnerEmail', 'assignedPartnerName', 'linkedByUid',
+        'linkedByName', 'createdAt', 'updatedAt'
+      ]) && data.keys().hasOnly([
+        'id', 'storeId', 'customerName', 'phone', 'normalizedPhone', 'purchasedCut', 'rating',
+        'message', 'status', 'linkedCustomerId', 'linkedCustomerName',
+        'assignedPartnerEmail', 'assignedPartnerName', 'linkedByUid',
+        'linkedByName', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.id) &&
+      isStoreDoc(data) &&
+      data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 100 &&
+      data.phone is string && data.phone.size() >= 8 && data.phone.size() <= 30 &&
+      data.normalizedPhone is string && data.normalizedPhone.size() >= 8 && data.normalizedPhone.size() <= 20 && data.normalizedPhone.matches('^[0-9]+$') &&
+      data.purchasedCut is string && data.purchasedCut.size() >= 1 && data.purchasedCut.size() <= 80 &&
+      data.rating is number && data.rating >= 1 && data.rating <= 5 &&
+      data.message is string && data.message.size() >= 3 && data.message.size() <= 500 &&
+      data.status in ['pending', 'linked', 'archived'] &&
+      data.linkedCustomerId is string && data.linkedCustomerId.size() <= 64 &&
+      data.linkedCustomerName is string && data.linkedCustomerName.size() <= 100 &&
+      data.assignedPartnerEmail is string && data.assignedPartnerEmail.size() <= 120 &&
+      data.assignedPartnerName is string && data.assignedPartnerName.size() <= 80 &&
+      data.linkedByUid is string && data.linkedByUid.size() <= 128 &&
+      data.linkedByName is string && data.linkedByName.size() <= 80 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // 1. Partners (3 sócios)
+    match /partners/{partnerEmail} {
+      allow get: if isVerified() && isValidEmailKey(partnerEmail) && (
+        isPartner() || request.auth.token.email == partnerEmail
+      );
+      allow list: if isPartner() && isStoreDoc(existing());
+      allow create: if isAdmin() && isValidEmailKey(partnerEmail) &&
+        isValidPartner(incoming()) &&
+        incoming().email == partnerEmail &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidEmailKey(partnerEmail) &&
+        isValidPartner(incoming()) &&
+        incoming().email == existing().email &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (!(partnerEmail in [
+          'ederinevitavel@gmail.com',
+          'rafa-cnunes@hotmail.com',
+          'jaison.man@hotmail.com'
+        ]) || (incoming().role == 'admin' && incoming().active == true)) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'title', 'active', 'updatedAt']);
+      allow delete: if isAdmin() && isValidEmailKey(partnerEmail) &&
+        !(partnerEmail in [
+          'ederinevitavel@gmail.com',
+          'rafa-cnunes@hotmail.com',
+          'jaison.man@hotmail.com'
+        ]);
+    }
+
+    // 2. Private User Profiles
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin() && isStoreDoc(existing());
+      allow create: if isVerified() && isValidId(userId) && request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().lastLoginAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().lastLoginAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'lastLoginAt']);
+      allow delete: if false;
+    }
+
+    // 3. Public Storefront Showcase (visible to non-logged-in visitors)
+    match /publicCatalog/{productId} {
+      allow get: if isValidId(productId) && (existing().published == true || isPartner());
+      allow list: if existing().published == true || (isPartner() && isStoreDoc(existing()));
+      allow create: if isPartner() && isValidId(productId) &&
+        isValidPublicCatalogItem(incoming()) &&
+        incoming().id == productId &&
+        incoming().updatedAt == request.time;
+      allow update: if isPartner() && isValidId(productId) &&
+        isValidPublicCatalogItem(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'subtitle', 'category', 'description', 'pricePerKg', 'unitLabel',
+          'origin', 'marblingGrade', 'imageUrl', 'inStock', 'featured', 'published',
+          'updatedByUid', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // 4. Internal Inventory Products
+    match /products/{productId} {
+      allow get: if isPartner() && isValidId(productId);
+      allow list: if isPartner() && isStoreDoc(existing());
+      allow create: if isPartner() && isValidId(productId) &&
+        isValidProduct(incoming()) &&
+        incoming().id == productId &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isPartner() && isValidId(productId) &&
+        isValidProduct(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action: Stock movement adjustment (entry, sale, quick_exit)
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'stockKg', 'updatedByUid', 'updatedByName', 'updatedAt'
+          ]) ||
+          // Action: Catalog / pricing / safety threshold edit
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'subtitle', 'category', 'description', 'origin', 'marblingGrade',
+            'imageUrl', 'minStockKg', 'costPerKg', 'pricePerKg', 'supplier',
+            'batchCode', 'featured', 'active', 'updatedByUid', 'updatedByName', 'updatedAt'
+          ]) ||
+          isAdmin()
+        );
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // 5. Customers (PII isolated strictly to verified partners)
+    match /customers/{customerId} {
+      allow get: if isPartner() && isValidId(customerId);
+      allow list: if isPartner() && isStoreDoc(existing());
+      allow create: if isPartner() && isValidId(customerId) &&
+        isValidCustomer(incoming()) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isPartner() && isValidId(customerId) &&
+        isValidCustomer(incoming()) &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdByName == existing().createdByName &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action: Purchase metrics increment during sale
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'totalSpent', 'totalKgBought', 'ordersCount', 'updatedAt'
+          ]) ||
+          // Action: Profile update
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'phone', 'email', 'document', 'neighborhood', 'city',
+            'segment', 'notes', 'updatedAt'
+          ]) ||
+          isAdmin()
+        );
+      allow delete: if isAdmin() && isValidId(customerId);
+    }
+
+    // 6. Sales & Quick Exits
+    match /sales/{saleId} {
+      allow get: if isPartner() && isValidId(saleId);
+      allow list: if isPartner() && isStoreDoc(existing());
+      allow create: if isPartner() && isValidId(saleId) &&
+        isValidSale(incoming()) &&
+        existsAfter(/databases/$(database)/documents/products/$(incoming().productId)) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(saleId);
+    }
+
+    // 7. Immutable Partner Stock Movements Audit Log
+    match /stockMovements/{movementId} {
+      allow get: if isPartner() && isValidId(movementId);
+      allow list: if isPartner() && isStoreDoc(existing());
+      allow create: if isPartner() && isValidId(movementId) &&
+        isValidStockMovement(incoming()) &&
+        existsAfter(/databases/$(database)/documents/products/$(incoming().productId)) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 8. Automatic Low-Stock Safety Notifications
+    match /notifications/{notificationId} {
+      allow get: if isPartner() && isValidId(notificationId);
+      allow list: if isPartner() && isStoreDoc(existing());
+      allow create: if isPartner() && isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        incoming().triggeredByUid == request.auth.uid &&
+        incoming().status == 'unread' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isPartner() && isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        incoming().productId == existing().productId &&
+        incoming().triggeredByUid == existing().triggeredByUid &&
+        incoming().triggeredByName == existing().triggeredByName &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action: Acknowledge unread alert
+          (existing().status == 'unread' &&
+           incoming().status in ['acknowledged', 'resolved'] &&
+           incoming().acknowledgedByUid == request.auth.uid &&
+           incoming().diff(existing()).affectedKeys().hasOnly([
+             'status', 'acknowledgedByUid', 'acknowledgedByName', 'updatedAt'
+           ])) ||
+          // Action: Resolve acknowledged alert or refresh stock level on non-resolved alert
+          (existing().status != 'resolved' &&
+           (incoming().acknowledgedByUid == '' || incoming().acknowledgedByUid == request.auth.uid) &&
+           incoming().diff(existing()).affectedKeys().hasOnly([
+             'status', 'currentStockKg', 'severity', 'message', 'acknowledgedByUid', 'acknowledgedByName', 'updatedAt'
+           ])) ||
+          isAdmin()
+        );
+      allow delete: if isAdmin() && isValidId(notificationId);
+    }
+
+    // 9. Public Storefront Customer Feedback (public write-only create; PII isolated to verified partners; admin links to CRM & responsible partner)
+    match /customerFeedbacks/{feedbackId} {
+      allow get: if isPartner() && isValidId(feedbackId);
+      allow list: if isPartner() && isStoreDoc(existing());
+      allow create: if isValidId(feedbackId) &&
+        isValidCustomerFeedback(incoming()) &&
+        incoming().id == feedbackId &&
+        incoming().status == 'pending' &&
+        incoming().linkedCustomerId == '' &&
+        incoming().linkedCustomerName == '' &&
+        incoming().assignedPartnerEmail == '' &&
+        incoming().assignedPartnerName == '' &&
+        incoming().linkedByUid == '' &&
+        incoming().linkedByName == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(feedbackId) &&
+        isValidCustomerFeedback(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().storeId == existing().storeId &&
+        incoming().customerName == existing().customerName &&
+        incoming().phone == existing().phone &&
+        incoming().normalizedPhone == existing().normalizedPhone &&
+        incoming().purchasedCut == existing().purchasedCut &&
+        incoming().rating == existing().rating &&
+        incoming().message == existing().message &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().linkedByUid == request.auth.uid &&
+        (
+          incoming().linkedCustomerId == '' ||
+          existsAfter(/databases/$(database)/documents/customers/$(incoming().linkedCustomerId))
+        ) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'linkedCustomerId', 'linkedCustomerName',
+          'assignedPartnerEmail', 'assignedPartnerName',
+          'linkedByUid', 'linkedByName', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(feedbackId);
+    }
+  }
+}
