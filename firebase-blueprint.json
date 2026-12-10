@@ -278,13 +278,9 @@
           "type": "string",
           "maxLength": 30
         },
-        "email": {
+        "purchasedCut": {
           "type": "string",
-          "maxLength": 120
-        },
-        "document": {
-          "type": "string",
-          "maxLength": 24
+          "maxLength": 80
         },
         "neighborhood": {
           "type": "string",
@@ -329,7 +325,7 @@
           "format": "date-time"
         }
       },
-      "required": ["storeId", "name", "phone", "email", "document", "neighborhood", "city", "segment", "notes", "totalSpent", "totalKgBought", "ordersCount", "createdByUid", "createdByName", "createdAt", "updatedAt"]
+      "required": ["storeId", "name", "phone", "purchasedCut", "neighborhood", "city", "segment", "notes", "totalSpent", "totalKgBought", "ordersCount", "createdByUid", "createdByName", "createdAt", "updatedAt"]
     },
     "Sale": {
       "title": "Sale",
@@ -635,6 +631,109 @@
         }
       },
       "required": ["id", "storeId", "customerName", "phone", "normalizedPhone", "purchasedCut", "rating", "message", "status", "linkedCustomerId", "linkedCustomerName", "assignedPartnerEmail", "assignedPartnerName", "linkedByUid", "linkedByName", "createdAt", "updatedAt"]
+    },
+    "StoreOrder": {
+      "title": "StoreOrder",
+      "description": "Pending storefront order or custom partner pre-order (encomenda) ready for approval and stock deduction",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128
+        },
+        "storeId": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 40
+        },
+        "orderCode": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 32
+        },
+        "source": {
+          "type": "string",
+          "enum": ["storefront", "custom_preorder"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "reserved", "completed", "cancelled"]
+        },
+        "customerId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "customerPhone": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 30
+        },
+        "deliveryDate": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["PIX", "Cartao Credito", "Cartao Debito", "Dinheiro", "Faturado"]
+        },
+        "preferredPartner": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "items": {
+          "type": "array"
+        },
+        "itemsSummary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "totalPackages": {
+          "type": "number"
+        },
+        "estimatedTotal": {
+          "type": "number"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdByName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "approvedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "approvedByName": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "saleOrderRef": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "storeId", "orderCode", "source", "status", "customerId", "customerName", "customerPhone", "deliveryDate", "paymentMethod", "preferredPartner", "items", "itemsSummary", "totalPackages", "estimatedTotal", "notes", "createdByUid", "createdByName", "approvedByUid", "approvedByName", "saleOrderRef", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -673,6 +772,10 @@
     "/customerFeedbacks/{feedbackId}": {
       "schema": { "$ref": "#/entities/CustomerFeedback" },
       "description": "Public storefront customer feedback waiting for admin CRM & responsible partner linking"
+    },
+    "/storeOrders/{orderId}": {
+      "schema": { "$ref": "#/entities/StoreOrder" },
+      "description": "Pending storefront orders and manual custom pre-orders (encomendas)"
     }
   }
 }

@@ -276,10 +276,10 @@ export function InventoryView({
                   <div className="flex-1 min-w-0 space-y-1.5">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="font-mono-tabular text-[11px] text-stone-400 truncate">
+                        <p className="font-mono-tabular text-[11px] text-stone-400 break-words">
                           {product.sku} · {product.batchCode}
                         </p>
-                        <h3 className="text-base font-bold text-stone-900 dark:text-stone-50 truncate">
+                        <h3 className="text-base font-bold text-stone-900 dark:text-stone-50 break-words leading-snug">
                           {product.name}
                         </h3>
                       </div>
@@ -293,7 +293,7 @@ export function InventoryView({
                       </button>
                     </div>
 
-                    <p className="text-xs text-stone-500 dark:text-stone-400 truncate">
+                    <p className="text-xs text-stone-500 dark:text-stone-400 break-words">
                       {product.origin} · {product.marblingGrade}
                     </p>
 
@@ -351,7 +351,7 @@ export function InventoryView({
                 </div>
 
                 <div className="px-4 sm:px-5 py-3 bg-stone-50 dark:bg-stone-950/60 border-t border-stone-200 dark:border-stone-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
-                  <span className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
+                  <span className="text-[11px] text-stone-500 dark:text-stone-400 break-words">
                     Última alt.: {product.updatedByName}
                   </span>
 
@@ -407,7 +407,7 @@ export function InventoryView({
           >
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <h3 className="text-base font-bold text-stone-900 dark:text-stone-50 truncate">
+                <h3 className="text-base font-bold text-stone-900 dark:text-stone-50 break-words leading-snug">
                   Incluir Estoque · {entryModalProduct.name}
                 </h3>
                 <p className="text-xs text-stone-500 dark:text-stone-400">
@@ -511,7 +511,7 @@ export function InventoryView({
           >
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <h3 className="text-base font-bold text-stone-900 dark:text-stone-50 truncate">
+                <h3 className="text-base font-bold text-stone-900 dark:text-stone-50 break-words leading-snug">
                   Ajuste de Balanço · {adjustProduct.name}
                 </h3>
                 <p className="text-xs text-stone-500 dark:text-stone-400">
@@ -614,7 +614,7 @@ export function InventoryView({
             className="bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-2xl max-w-2xl w-full p-5 sm:p-6 space-y-5 shadow-xl max-h-[90dvh] overflow-y-auto"
           >
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-bold text-stone-900 dark:text-stone-50 truncate">
+              <h3 className="text-base font-bold text-stone-900 dark:text-stone-50 break-words leading-snug">
                 {editingProduct ? `Editar ${editingProduct.name}` : 'Cadastrar Novo Corte'}
               </h3>
               <button

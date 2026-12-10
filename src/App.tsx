@@ -28,6 +28,7 @@ function JerPrimeApp() {
     notifications,
     partners,
     feedbacks,
+    orders,
     dataLoading,
     signInWithGoogle,
     logout,
@@ -137,6 +138,7 @@ function JerPrimeApp() {
       notifications={notifications}
       partners={partners}
       feedbacks={feedbacks}
+      orders={orders}
       dataLoading={dataLoading}
       onInitializeBase={initializeBaseCatalog}
       onLogout={logout}

@@ -60,7 +60,7 @@ export function NotificationsPanel({
         <div className="px-4 sm:px-6 py-4 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <Bell className="w-4 h-4 text-red-800 dark:text-red-400 shrink-0" />
-            <h3 className="text-sm font-bold text-stone-900 dark:text-stone-50 truncate">
+            <h3 className="text-sm font-bold text-stone-900 dark:text-stone-50 break-words leading-snug">
               Alertas de Estoque Mínimo
             </h3>
           </div>
@@ -111,7 +111,7 @@ export function NotificationsPanel({
                           : 'text-amber-700 dark:text-amber-400'
                       }`}
                     />
-                    <span className="text-xs font-bold text-stone-900 dark:text-stone-100 truncate">
+                    <span className="text-xs font-bold text-stone-900 dark:text-stone-100 break-words">
                       {notif.productName}
                     </span>
                   </div>

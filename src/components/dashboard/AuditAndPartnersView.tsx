@@ -185,7 +185,7 @@ export function AuditAndPartnersView({
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-stone-900 dark:text-stone-100 truncate">
+                  <span className="text-xs font-semibold text-stone-900 dark:text-stone-100 break-words">
                     {p.name}
                   </span>
                   <span
@@ -198,8 +198,8 @@ export function AuditAndPartnersView({
                     {p.active ? 'Ativo' : 'Suspenso'}
                   </span>
                 </div>
-                <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 truncate">{p.title}</p>
-                <p className="font-mono-tabular text-[11px] text-stone-500 dark:text-stone-400 mt-2 truncate">
+                <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 break-words">{p.title}</p>
+                <p className="font-mono-tabular text-[11px] text-stone-500 dark:text-stone-400 mt-2 break-all">
                   {p.email}
                 </p>
               </div>
@@ -384,7 +384,7 @@ export function AuditAndPartnersView({
                   <div key={m.id} className="p-4 space-y-2 text-xs">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="font-semibold text-sm text-stone-900 dark:text-stone-100 truncate">
+                        <p className="font-semibold text-sm text-stone-900 dark:text-stone-100 break-words leading-snug">
                           {m.productName}
                         </p>
                         <p className="text-[11px] text-stone-500 dark:text-stone-400">
@@ -414,7 +414,7 @@ export function AuditAndPartnersView({
                       <span className="font-medium text-stone-700 dark:text-stone-200">
                         Por {m.performedByName}
                       </span>
-                      <span className="font-mono-tabular truncate max-w-full">{m.performedByEmail}</span>
+                      <span className="font-mono-tabular break-all max-w-full">{m.performedByEmail}</span>
                     </div>
                   </div>
                 );

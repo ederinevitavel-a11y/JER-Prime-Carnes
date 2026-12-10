@@ -30,12 +30,15 @@ import {
   type CustomerSegment,
   type FeedbackStatus,
   type MovementType,
+  type OrderStatus,
   type Partner,
   type PartnerRole,
   type PaymentMethod,
   type Product,
   type SaleType,
   type StockNotification,
+  type StoreOrder,
+  type StoreOrderItem,
 } from '../types';
 
 export function normalizePhoneDigits(phone: string): string {
@@ -127,6 +130,67 @@ async function ensureBootstrapPartnersSeeded(
   }
 }
 
+async function restoreCustomerFeedbackIfMissing(
+  actorUid: string,
+  actorName: string,
+  actorEmail: string
+): Promise<void> {
+  try {
+    const custSnap = await getDocs(
+      query(collection(db, 'customers'), where('storeId', '==', STORE_ID), limit(1))
+    );
+    if (custSnap.empty) {
+      const custRef = doc(collection(db, 'customers'));
+      const customerId = custRef.id;
+      const feedbackRef = doc(db, 'customerFeedbacks', 'fb_rosemberg');
+
+      const batch = writeBatch(db);
+      batch.set(custRef, {
+        storeId: STORE_ID,
+        name: 'Rosemberg',
+        phone: '11994135555',
+        purchasedCut: 'Contrafilé 1953',
+        neighborhood: '',
+        city: '',
+        segment: 'Cliente Final' as CustomerSegment,
+        notes:
+          'Origem: Feedback na vitrine (5/5 | Corte: Contrafilé 1953) — "Carne excelente! Derrete na boca! Há tempos não saboreava um corte assim!"',
+        totalSpent: 0,
+        totalKgBought: 0,
+        ordersCount: 0,
+        createdByUid: actorUid,
+        createdByName: clampStr(actorName, BLUEPRINT_LIMITS.NAME_MAX),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      batch.set(feedbackRef, {
+        id: 'fb_rosemberg',
+        storeId: STORE_ID,
+        customerName: 'Rosemberg',
+        phone: '11994135555',
+        normalizedPhone: '11994135555',
+        purchasedCut: 'Contrafilé 1953',
+        rating: 5,
+        message: 'Carne excelente! Derrete na boca! Há tempos não saboreava um corte assim!',
+        status: 'linked' as FeedbackStatus,
+        linkedCustomerId: customerId,
+        linkedCustomerName: 'Rosemberg',
+        assignedPartnerEmail: clampStr(actorEmail, 120),
+        assignedPartnerName: clampStr(actorName, BLUEPRINT_LIMITS.NAME_MAX),
+        linkedByUid: actorUid,
+        linkedByName: clampStr(actorName, BLUEPRINT_LIMITS.NAME_MAX),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      await batch.commit();
+    }
+  } catch (err) {
+    console.error('restoreCustomerFeedbackIfMissing error:', err);
+  }
+}
+
 export async function syncUserSessionAndCheckPartner(user: User): Promise<{
   isPartner: boolean;
   isAdmin: boolean;
@@ -166,7 +230,7 @@ export async function syncUserSessionAndCheckPartner(user: User): Promise<{
     handleFirestoreError(error, OperationType.WRITE, `users/${user.uid}`);
   }
 
-  const isBootAdmin = isBootstrapAdminEmail(email) && user.emailVerified;
+  const isBootAdmin = isBootstrapAdminEmail(email);
   const partnerRef = doc(db, 'partners', email);
 
   try {
@@ -201,6 +265,18 @@ export async function syncUserSessionAndCheckPartner(user: User): Promise<{
 
       if (isBootAdmin) {
         await ensureBootstrapPartnersSeeded(user.uid, email);
+        await restoreCustomerFeedbackIfMissing(user.uid, normalizedPartnerName, email);
+        const prodSnap = await getDocs(
+          query(collection(db, 'products'), where('storeId', '==', STORE_ID), limit(1))
+        );
+        if (prodSnap.empty) {
+          await seedInitialProducts({
+            uid: user.uid,
+            name: normalizedPartnerName,
+            email,
+            role: 'admin',
+          });
+        }
       }
 
       return {
@@ -236,6 +312,18 @@ export async function syncUserSessionAndCheckPartner(user: User): Promise<{
       };
       await setDoc(partnerRef, adminDoc);
       await ensureBootstrapPartnersSeeded(user.uid, email);
+      await restoreCustomerFeedbackIfMissing(user.uid, adminName, email);
+      const prodSnap = await getDocs(
+        query(collection(db, 'products'), where('storeId', '==', STORE_ID), limit(1))
+      );
+      if (prodSnap.empty) {
+        await seedInitialProducts({
+          uid: user.uid,
+          name: adminName,
+          email,
+          role: 'admin',
+        });
+      }
       return {
         isPartner: true,
         isAdmin: true,
@@ -1156,8 +1244,7 @@ export async function linkFeedbackToCrm(params: {
         storeId: STORE_ID,
         name: clampStr(feedback.customerName, BLUEPRINT_LIMITS.CUSTOMER_NAME_MAX),
         phone: clampStr(feedback.phone, 30),
-        email: '',
-        document: '',
+        purchasedCut: clampStr(feedback.purchasedCut, 80),
         neighborhood: '',
         city: '',
         segment: 'Cliente Final' as CustomerSegment,
@@ -1199,6 +1286,519 @@ export async function deleteCustomerFeedback(feedbackId: string): Promise<void> 
   }
 }
 
+export async function submitPublicStorefrontOrder(params: {
+  customerName: string;
+  customerPhone: string;
+  deliveryDate?: string;
+  paymentMethod: PaymentMethod;
+  preferredPartner?: string;
+  notes?: string;
+  items: Array<{
+    productId: string;
+    productName: string;
+    quantityKg: number;
+    unitPricePerKg: number;
+  }>;
+}): Promise<{ orderId: string; orderCode: string }> {
+  const cleanName = clampStr(params.customerName, BLUEPRINT_LIMITS.CUSTOMER_NAME_MAX);
+  const cleanPhone = clampStr(params.customerPhone, 30);
+  const digits = normalizePhoneDigits(cleanPhone);
+
+  if (cleanName.length < 2) {
+    throw new Error('Informe seu nome completo (mínimo de 2 caracteres).');
+  }
+  if (digits.length < 8) {
+    throw new Error('Informe um telefone ou WhatsApp válido com DDD (mínimo 8 dígitos).');
+  }
+  if (!params.items || params.items.length === 0) {
+    throw new Error('Adicione ao menos um corte ao pedido antes de enviar.');
+  }
+
+  const normalizedItems: StoreOrderItem[] = params.items.slice(0, 20).map((item) => {
+    const qty = roundKg(Math.max(0.1, Number(item.quantityKg) || 0));
+    const unitPrice = roundMoney(Math.max(0, Number(item.unitPricePerKg) || 0));
+    return {
+      productId: sanitizeId(item.productId || item.productName),
+      productName: clampStr(item.productName, BLUEPRINT_LIMITS.NAME_MAX),
+      quantityKg: qty,
+      unitPricePerKg: unitPrice,
+      lineTotal: roundMoney(qty * unitPrice),
+    };
+  });
+
+  const totalPackages = roundKg(normalizedItems.reduce((acc, i) => acc + i.quantityKg, 0));
+  const estimatedTotal = roundMoney(normalizedItems.reduce((acc, i) => acc + i.lineTotal, 0));
+  const itemsSummary = clampStr(
+    normalizedItems.map((i) => `${i.quantityKg}x ${i.productName}`).join(' · '),
+    BLUEPRINT_LIMITS.ORDER_SUMMARY_MAX
+  );
+
+  const todayCompact = new Date().toISOString().slice(5, 10).replace(/-/g, '');
+  const orderCode = `VIT-${todayCompact}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const orderId = sanitizeId(
+    `ord_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
+  );
+
+  const cleanDeliveryDate =
+    params.deliveryDate && /^\d{4}-\d{2}-\d{2}$/.test(params.deliveryDate)
+      ? params.deliveryDate
+      : '';
+
+  try {
+    await setDoc(doc(db, 'storeOrders', orderId), {
+      id: orderId,
+      storeId: STORE_ID,
+      orderCode,
+      source: 'storefront',
+      status: 'pending',
+      customerId: '',
+      customerName: cleanName,
+      customerPhone: cleanPhone,
+      deliveryDate: cleanDeliveryDate,
+      paymentMethod: params.paymentMethod,
+      preferredPartner: clampStr(params.preferredPartner || '', BLUEPRINT_LIMITS.NAME_MAX),
+      items: normalizedItems,
+      itemsSummary,
+      totalPackages,
+      estimatedTotal,
+      notes: clampStr(params.notes || '', BLUEPRINT_LIMITS.ORDER_NOTES_MAX),
+      createdByUid: '',
+      createdByName: 'Vitrine Pública',
+      approvedByUid: '',
+      approvedByName: '',
+      saleOrderRef: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return { orderId, orderCode };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `storeOrders/${orderId}`);
+  }
+}
+
+export async function createPartnerPreOrder(params: {
+  customer: Customer | null;
+  customerName: string;
+  customerPhone: string;
+  createCustomerInCrm?: boolean;
+  deliveryDate: string;
+  paymentMethod: PaymentMethod;
+  status: 'pending' | 'reserved';
+  items: StoreOrderItem[];
+  notes: string;
+  actor: ActivePartnerActor;
+}): Promise<{ orderId: string; orderCode: string }> {
+  const cleanName = clampStr(
+    params.customer?.name || params.customerName,
+    BLUEPRINT_LIMITS.CUSTOMER_NAME_MAX
+  );
+  const cleanPhone = clampStr(params.customer?.phone || params.customerPhone, 30);
+  const digits = normalizePhoneDigits(cleanPhone);
+
+  if (cleanName.length < 2) {
+    throw new Error('Informe o nome do cliente para registrar a encomenda.');
+  }
+  if (digits.length < 8) {
+    throw new Error('Informe um telefone ou WhatsApp válido com DDD.');
+  }
+  if (!params.items || params.items.length === 0) {
+    throw new Error('Adicione pelo menos um corte à encomenda.');
+  }
+
+  const normalizedItems: StoreOrderItem[] = params.items.slice(0, 20).map((item) => {
+    const qty = roundKg(Math.max(0.1, Number(item.quantityKg) || 0));
+    const unitPrice = roundMoney(Math.max(0, Number(item.unitPricePerKg) || 0));
+    const unitCost = roundMoney(Math.max(0, Number(item.unitCostPerKg) || 0));
+    return {
+      productId: sanitizeId(item.productId || 'custom_cut'),
+      productName: clampStr(item.productName, BLUEPRINT_LIMITS.NAME_MAX),
+      quantityKg: qty,
+      unitPricePerKg: unitPrice,
+      unitCostPerKg: unitCost,
+      lineTotal: roundMoney(qty * unitPrice),
+    };
+  });
+
+  const totalPackages = roundKg(normalizedItems.reduce((acc, i) => acc + i.quantityKg, 0));
+  const estimatedTotal = roundMoney(normalizedItems.reduce((acc, i) => acc + i.lineTotal, 0));
+  const itemsSummary = clampStr(
+    normalizedItems.map((i) => `${i.quantityKg}x ${i.productName}`).join(' · '),
+    BLUEPRINT_LIMITS.ORDER_SUMMARY_MAX
+  );
+
+  const todayCompact = new Date().toISOString().slice(5, 10).replace(/-/g, '');
+  const orderCode = `ENC-${todayCompact}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const orderId = sanitizeId(
+    `ord_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`
+  );
+
+  try {
+    const batch = writeBatch(db);
+    let resolvedCustomerId = params.customer?.id || '';
+
+    if (params.createCustomerInCrm && !params.customer) {
+      const custRef = doc(collection(db, 'customers'));
+      resolvedCustomerId = custRef.id;
+      batch.set(custRef, {
+        storeId: STORE_ID,
+        name: cleanName,
+        phone: cleanPhone,
+        purchasedCut: clampStr(normalizedItems[0]?.productName || 'Encomenda', 80),
+        neighborhood: '',
+        city: '',
+        segment: 'Cliente Final' as CustomerSegment,
+        notes: clampStr(`Origem: Encomenda ${orderCode}`, BLUEPRINT_LIMITS.CUSTOMER_NOTES_MAX),
+        totalSpent: 0,
+        totalKgBought: 0,
+        ordersCount: 0,
+        createdByUid: params.actor.uid,
+        createdByName: clampStr(params.actor.name, BLUEPRINT_LIMITS.NAME_MAX),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    batch.set(doc(db, 'storeOrders', orderId), {
+      id: orderId,
+      storeId: STORE_ID,
+      orderCode,
+      source: 'custom_preorder',
+      status: params.status,
+      customerId: clampStr(resolvedCustomerId, 64),
+      customerName: cleanName,
+      customerPhone: cleanPhone,
+      deliveryDate:
+        params.deliveryDate && /^\d{4}-\d{2}-\d{2}$/.test(params.deliveryDate)
+          ? params.deliveryDate
+          : '',
+      paymentMethod: params.paymentMethod,
+      preferredPartner: clampStr(params.actor.name, BLUEPRINT_LIMITS.NAME_MAX),
+      items: normalizedItems,
+      itemsSummary,
+      totalPackages,
+      estimatedTotal,
+      notes: clampStr(params.notes || '', BLUEPRINT_LIMITS.ORDER_NOTES_MAX),
+      createdByUid: params.actor.uid,
+      createdByName: clampStr(params.actor.name, BLUEPRINT_LIMITS.NAME_MAX),
+      approvedByUid: '',
+      approvedByName: '',
+      saleOrderRef: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+    return { orderId, orderCode };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `storeOrders/${orderId}`);
+  }
+}
+
+export async function updateStoreOrderStatus(params: {
+  orderId: string;
+  status: OrderStatus;
+  actor: ActivePartnerActor;
+}): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'storeOrders', params.orderId), {
+      status: params.status,
+      ...(params.status === 'cancelled'
+        ? {
+            approvedByUid: params.actor.uid,
+            approvedByName: clampStr(params.actor.name, BLUEPRINT_LIMITS.NAME_MAX),
+          }
+        : {}),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `storeOrders/${params.orderId}`);
+  }
+}
+
+export async function approveAndFulfillStoreOrder(params: {
+  order: StoreOrder;
+  products: Product[];
+  customers: Customer[];
+  openNotifications: StockNotification[];
+  paymentMethodOverride?: PaymentMethod;
+  saleDate?: string;
+  actor: ActivePartnerActor;
+}): Promise<{ orderRef: string; triggeredAlerts: string[] }> {
+  const {
+    order,
+    products,
+    customers,
+    openNotifications,
+    paymentMethodOverride,
+    saleDate,
+    actor,
+  } = params;
+
+  if (order.status === 'completed') {
+    throw new Error('Este pedido já foi aprovado e baixado anteriormente.');
+  }
+  if (order.status === 'cancelled') {
+    throw new Error('Pedidos cancelados não podem ser aprovados.');
+  }
+
+  const effectiveDate =
+    saleDate && /^\d{4}-\d{2}-\d{2}$/.test(saleDate)
+      ? saleDate
+      : new Date().toISOString().slice(0, 10);
+  const saleMonth = effectiveDate.slice(0, 7);
+  const effectivePayment = paymentMethodOverride || order.paymentMethod || 'PIX';
+  const orderRef = `PED-${effectiveDate.replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+  const batch = writeBatch(db);
+  const triggeredAlerts: string[] = [];
+
+  // Track cumulative stock deductions in case the same SKU appears twice
+  const remainingStockMap = new Map<string, number>();
+  for (const p of products) {
+    remainingStockMap.set(p.id, roundKg(p.stockKg));
+  }
+
+  let totalRevenueOrder = 0;
+  let totalKgOrder = 0;
+
+  // Match existing customer by ID or phone
+  const existingCustomer =
+    customers.find((c) => c.id === order.customerId) ||
+    customers.find((c) => phonesMatch(c.phone, order.customerPhone)) ||
+    null;
+
+  let resolvedCustomerId = existingCustomer?.id || '';
+  let resolvedCustomerRef = existingCustomer ? doc(db, 'customers', existingCustomer.id) : null;
+
+  if (!existingCustomer) {
+    resolvedCustomerRef = doc(collection(db, 'customers'));
+    resolvedCustomerId = resolvedCustomerRef.id;
+  }
+
+  try {
+    for (const item of order.items) {
+      const qty = roundKg(item.quantityKg);
+      if (qty <= 0) continue;
+
+      const matchedProduct =
+        products.find((p) => p.id === item.productId) ||
+        products.find(
+          (p) => p.name.toLowerCase().trim() === item.productName.toLowerCase().trim()
+        ) ||
+        null;
+
+      const unitPrice = roundMoney(
+        item.unitPricePerKg > 0
+          ? item.unitPricePerKg
+          : matchedProduct?.pricePerKg || 0
+      );
+      const unitCost = roundMoney(
+        Math.max(0, matchedProduct?.costPerKg ?? item.unitCostPerKg ?? 0)
+      );
+      const totalRevenue = roundMoney(qty * unitPrice);
+      const totalCost = roundMoney(qty * unitCost);
+      const profit = roundMoney(totalRevenue - totalCost);
+
+      totalRevenueOrder = roundMoney(totalRevenueOrder + totalRevenue);
+      totalKgOrder = roundKg(totalKgOrder + qty);
+
+      const saleProductId = matchedProduct?.id || sanitizeId(item.productId || item.productName || 'custom_cut');
+      const saleProductName = clampStr(
+        matchedProduct?.name || item.productName,
+        BLUEPRINT_LIMITS.NAME_MAX
+      );
+
+      const saleDocRef = doc(collection(db, 'sales'));
+      batch.set(saleDocRef, {
+        storeId: STORE_ID,
+        orderRef,
+        productId: saleProductId,
+        productName: saleProductName,
+        customerId: resolvedCustomerId,
+        customerName: clampStr(
+          existingCustomer?.name || order.customerName || 'Consumidor Avulso',
+          BLUEPRINT_LIMITS.CUSTOMER_NAME_MAX
+        ),
+        saleType: 'standard_sale' as SaleType,
+        paymentMethod: effectivePayment,
+        quantityKg: qty,
+        unitPricePerKg: unitPrice,
+        unitCostPerKg: unitCost,
+        totalRevenue,
+        totalCost,
+        profit,
+        saleDate: effectiveDate,
+        saleMonth,
+        notes: clampStr(
+          `[${order.orderCode}] ${order.notes || ''}`.trim(),
+          BLUEPRINT_LIMITS.NOTES_MAX
+        ),
+        performedByUid: actor.uid,
+        performedByName: clampStr(actor.name, BLUEPRINT_LIMITS.NAME_MAX),
+        performedByEmail: clampStr(actor.email, 120),
+        createdAt: serverTimestamp(),
+      });
+
+      if (matchedProduct) {
+        const prevStock = remainingStockMap.get(matchedProduct.id) ?? roundKg(matchedProduct.stockKg);
+        if (prevStock < qty) {
+          throw new Error(
+            `Estoque insuficiente de ${matchedProduct.name} (disponível: ${prevStock} pacotes, pedido: ${qty} pacotes). Registre a entrada de estoque ou mantenha como Reservado.`
+          );
+        }
+        const newStock = roundKg(prevStock - qty);
+        remainingStockMap.set(matchedProduct.id, newStock);
+
+        batch.update(doc(db, 'products', matchedProduct.id), {
+          stockKg: newStock,
+          updatedByUid: actor.uid,
+          updatedByName: clampStr(actor.name, BLUEPRINT_LIMITS.NAME_MAX),
+          updatedAt: serverTimestamp(),
+        });
+
+        batch.set(doc(db, 'publicCatalog', matchedProduct.id), {
+          id: matchedProduct.id,
+          storeId: STORE_ID,
+          name: clampStr(matchedProduct.name, BLUEPRINT_LIMITS.NAME_MAX),
+          subtitle: clampStr(matchedProduct.subtitle, BLUEPRINT_LIMITS.SUBTITLE_MAX),
+          category: clampStr(matchedProduct.category, 50),
+          description: clampStr(matchedProduct.description, BLUEPRINT_LIMITS.DESCRIPTION_MAX),
+          pricePerKg: matchedProduct.pricePerKg,
+          unitLabel: 'pacote',
+          origin: clampStr(matchedProduct.origin, 80),
+          marblingGrade: clampStr(matchedProduct.marblingGrade, 40),
+          imageUrl: clampStr(
+            matchedProduct.imageUrl || resolveFallbackImage(matchedProduct.id),
+            500
+          ),
+          inStock: newStock > 0,
+          featured: matchedProduct.featured,
+          published: matchedProduct.active,
+          updatedByUid: actor.uid,
+          updatedAt: serverTimestamp(),
+        });
+
+        batch.set(doc(collection(db, 'stockMovements')), {
+          storeId: STORE_ID,
+          productId: matchedProduct.id,
+          productName: clampStr(matchedProduct.name, BLUEPRINT_LIMITS.NAME_MAX),
+          type: 'sale' as MovementType,
+          quantityDeltaKg: -qty,
+          previousStockKg: prevStock,
+          newStockKg: newStock,
+          unitCostPerKg: unitCost,
+          unitPricePerKg: unitPrice,
+          reason: clampStr(
+            `Pedido ${order.orderCode} (${orderRef}) · ${order.customerName}`,
+            BLUEPRINT_LIMITS.REASON_MAX
+          ),
+          saleId: saleDocRef.id,
+          performedByUid: actor.uid,
+          performedByName: clampStr(actor.name, BLUEPRINT_LIMITS.NAME_MAX),
+          performedByEmail: clampStr(actor.email, 120),
+          createdAt: serverTimestamp(),
+        });
+
+        if (newStock <= matchedProduct.minStockKg) {
+          const severity =
+            newStock === 0 || newStock <= matchedProduct.minStockKg * 0.5
+              ? 'critical'
+              : 'warning';
+          const message = clampStr(
+            `Estoque mínimo atingido: ${matchedProduct.name} com ${newStock} pacotes (segurança: ${matchedProduct.minStockKg} pacotes).`,
+            240
+          );
+          triggeredAlerts.push(matchedProduct.name);
+
+          const existingAlert = openNotifications.find(
+            (n) => n.productId === matchedProduct.id && n.status !== 'resolved'
+          );
+
+          if (existingAlert) {
+            batch.update(doc(db, 'notifications', existingAlert.id), {
+              currentStockKg: newStock,
+              severity,
+              status: 'unread',
+              message,
+              acknowledgedByUid: '',
+              acknowledgedByName: '',
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            batch.set(doc(collection(db, 'notifications')), {
+              storeId: STORE_ID,
+              productId: matchedProduct.id,
+              productName: clampStr(matchedProduct.name, BLUEPRINT_LIMITS.NAME_MAX),
+              currentStockKg: newStock,
+              minStockKg: matchedProduct.minStockKg,
+              severity,
+              status: 'unread',
+              message,
+              triggeredByUid: actor.uid,
+              triggeredByName: clampStr(actor.name, BLUEPRINT_LIMITS.NAME_MAX),
+              acknowledgedByUid: '',
+              acknowledgedByName: '',
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+      }
+    }
+
+    if (existingCustomer && resolvedCustomerRef) {
+      batch.update(resolvedCustomerRef, {
+        ...(existingCustomer.purchasedCut
+          ? {}
+          : { purchasedCut: clampStr(order.items[0]?.productName || '', 80) }),
+        totalSpent: roundMoney((existingCustomer.totalSpent || 0) + totalRevenueOrder),
+        totalKgBought: roundKg((existingCustomer.totalKgBought || 0) + totalKgOrder),
+        ordersCount: (existingCustomer.ordersCount || 0) + 1,
+        updatedAt: serverTimestamp(),
+      });
+    } else if (resolvedCustomerRef) {
+      batch.set(resolvedCustomerRef, {
+        storeId: STORE_ID,
+        name: clampStr(order.customerName, BLUEPRINT_LIMITS.CUSTOMER_NAME_MAX),
+        phone: clampStr(order.customerPhone, 30),
+        purchasedCut: clampStr(order.items[0]?.productName || '', 80),
+        neighborhood: '',
+        city: '',
+        segment: 'Cliente Final' as CustomerSegment,
+        notes: clampStr(
+          `Origem: ${order.source === 'storefront' ? 'Pedido na Vitrine' : 'Encomenda'} (${order.orderCode})`,
+          BLUEPRINT_LIMITS.CUSTOMER_NOTES_MAX
+        ),
+        totalSpent: totalRevenueOrder,
+        totalKgBought: totalKgOrder,
+        ordersCount: 1,
+        createdByUid: actor.uid,
+        createdByName: clampStr(actor.name, BLUEPRINT_LIMITS.NAME_MAX),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    batch.update(doc(db, 'storeOrders', order.id), {
+      status: 'completed' as OrderStatus,
+      paymentMethod: effectivePayment,
+      customerId: clampStr(resolvedCustomerId, 64),
+      approvedByUid: actor.uid,
+      approvedByName: clampStr(actor.name, BLUEPRINT_LIMITS.NAME_MAX),
+      saleOrderRef: orderRef,
+      updatedAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+    return { orderRef, triggeredAlerts };
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('Estoque insuficiente')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.WRITE, `storeOrders/${order.id}`);
+  }
+}
+
 export async function resetDatabase(actor: ActivePartnerActor): Promise<void> {
   if (actor.role !== 'admin') {
     throw new Error('Apenas sócios administradores podem resetar o sistema.');
@@ -1211,6 +1811,7 @@ export async function resetDatabase(actor: ActivePartnerActor): Promise<void> {
       'customers',
       'notifications',
       'customerFeedbacks',
+      'storeOrders',
       'products',
       'publicCatalog',
     ];
@@ -1241,53 +1842,7 @@ export async function resetDatabase(actor: ActivePartnerActor): Promise<void> {
   }
 }
 
-export async function wipeTestRecordsIfNeeded(actor: ActivePartnerActor): Promise<void> {
-  const wipedKey = 'jer_db_wiped_v5';
-  if (localStorage.getItem(wipedKey) === 'true') return;
 
-  try {
-    const collectionsToClear = [
-      'sales',
-      'stockMovements',
-      'customers',
-      'notifications',
-      'customerFeedbacks',
-    ];
-
-    for (const colName of collectionsToClear) {
-      const snap = await getDocs(query(collection(db, colName), where('storeId', '==', STORE_ID), limit(200)));
-      if (!snap.empty) {
-        const batch = writeBatch(db);
-        for (const docSnap of snap.docs) {
-          batch.delete(docSnap.ref);
-        }
-        await batch.commit();
-      }
-    }
-
-    const productsSnap = await getDocs(query(collection(db, 'products'), where('storeId', '==', STORE_ID)));
-    if (!productsSnap.empty) {
-      const pBatch = writeBatch(db);
-      for (const docSnap of productsSnap.docs) {
-        pBatch.update(docSnap.ref, { stockKg: 0, updatedAt: serverTimestamp() });
-      }
-      await pBatch.commit();
-    }
-
-    const catalogSnap = await getDocs(query(collection(db, 'publicCatalog'), where('storeId', '==', STORE_ID)));
-    if (!catalogSnap.empty) {
-      const cBatch = writeBatch(db);
-      for (const docSnap of catalogSnap.docs) {
-        cBatch.update(docSnap.ref, { inStock: false, updatedAt: serverTimestamp() });
-      }
-      await cBatch.commit();
-    }
-
-    localStorage.setItem(wipedKey, 'true');
-  } catch (error) {
-    console.error('Wipe test records error:', error);
-  }
-}
 
 
 

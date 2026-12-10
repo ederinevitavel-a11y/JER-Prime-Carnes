@@ -22,6 +22,7 @@ import type {
   Sale,
   StockMovement,
   StockNotification,
+  StoreOrder,
 } from '../../types';
 import { ResilientImage } from '../ResilientImage';
 import { AuditAndPartnersView } from './AuditAndPartnersView';
@@ -42,6 +43,7 @@ interface DashboardLayoutProps {
   notifications: StockNotification[];
   partners: Partner[];
   feedbacks: CustomerFeedback[];
+  orders: StoreOrder[];
   dataLoading: boolean;
   onInitializeBase: () => Promise<void>;
   onLogout: () => Promise<void>;
@@ -54,7 +56,7 @@ const NAV_ITEMS: {
   icon: typeof BarChart3;
 }[] = [
   { id: 'dashboard', label: 'Financeiro', mobileLabel: 'Financeiro', icon: BarChart3 },
-  { id: 'quick-exit', label: 'Registro de Vendas', mobileLabel: 'Vendas', icon: Zap },
+  { id: 'quick-exit', label: 'Vendas & Encomendas', mobileLabel: 'Vendas', icon: Zap },
   { id: 'inventory', label: 'Estoque & Cortes', mobileLabel: 'Estoque', icon: Boxes },
   { id: 'reports', label: 'Relatórios Mensais', mobileLabel: 'Relatórios', icon: FileSpreadsheet },
   { id: 'customers', label: 'Clientes', mobileLabel: 'Clientes', icon: Users },
@@ -76,11 +78,15 @@ export function DashboardLayout({
   notifications,
   partners,
   feedbacks,
+  orders,
   dataLoading,
   onInitializeBase,
   onLogout,
 }: DashboardLayoutProps) {
   const [activeTab, setActiveTab] = useState<DashboardTab>('dashboard');
+  const [salesSubTabRequest, setSalesSubTabRequest] = useState<'orders' | 'direct-sale' | undefined>(
+    undefined
+  );
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
 
@@ -98,9 +104,13 @@ export function DashboardLayout({
 
   const unreadAlertsCount = notifications.filter((n) => n.status === 'unread').length;
   const pendingFeedbacksCount = feedbacks.filter((f) => f.status === 'pending').length;
+  const pendingOrdersCount = orders.filter(
+    (o) => o.status === 'pending' || o.status === 'reserved'
+  ).length;
   const activeNav = NAV_ITEMS.find((n) => n.id === activeTab);
 
   const handleSelectTab = (tab: DashboardTab) => {
+    setSalesSubTabRequest(undefined);
     setActiveTab(tab);
   };
 
@@ -141,6 +151,11 @@ export function DashboardLayout({
               >
                 <Icon className="w-4 h-4 shrink-0" />
                 <span className="truncate flex-1 text-left">{item.label}</span>
+                {item.id === 'quick-exit' && pendingOrdersCount > 0 && (
+                  <span className="font-mono-tabular px-1.5 py-0.5 rounded bg-emerald-500 text-stone-950 text-[10px] font-bold leading-none">
+                    {pendingOrdersCount}
+                  </span>
+                )}
                 {item.id === 'customers' && pendingFeedbacksCount > 0 && (
                   <span className="font-mono-tabular px-1.5 py-0.5 rounded bg-amber-500 text-stone-950 text-[10px] font-bold leading-none">
                     {pendingFeedbacksCount}
@@ -179,12 +194,15 @@ export function DashboardLayout({
               containerClassName="lg:hidden h-7 w-7 rounded-full overflow-hidden shrink-0"
             />
             <div className="flex items-center gap-1.5 sm:gap-2 text-xs text-stone-500 dark:text-stone-400 min-w-0">
-              <span className="font-semibold text-stone-900 dark:text-stone-100 whitespace-nowrap">
+              <span className="font-semibold text-stone-900 dark:text-stone-100 whitespace-nowrap shrink-0">
                 <span className="sm:hidden">JER PRIME</span>
                 <span className="hidden sm:inline">JER PRIME CARNES</span>
               </span>
-              <span aria-hidden="true">/</span>
-              <span className="truncate">{activeNav?.label}</span>
+              <span aria-hidden="true" className="shrink-0">/</span>
+              <span className="sm:hidden font-medium text-stone-700 dark:text-stone-200 whitespace-nowrap">
+                {activeNav?.mobileLabel}
+              </span>
+              <span className="hidden sm:inline truncate">{activeNav?.label}</span>
             </div>
           </div>
 
@@ -225,7 +243,7 @@ export function DashboardLayout({
           </div>
         </header>
 
-        <main className="flex-1 p-4 pb-24 sm:p-8 sm:pb-24 lg:pb-8 max-w-7xl w-full mx-auto">
+        <main className="flex-1 px-3.5 py-4 pb-28 sm:p-8 sm:pb-28 lg:pb-8 max-w-7xl w-full mx-auto min-w-0">
           {dataLoading && products.length === 0 ? (
             <div className="space-y-4">
               <div className="h-8 w-64 bg-stone-200 dark:bg-stone-800 rounded animate-pulse" />
@@ -244,9 +262,16 @@ export function DashboardLayout({
                 <FinancialDashboardView
                   products={products}
                   sales={sales}
+                  orders={orders}
                   movements={movements}
                   notifications={notifications}
+                  pendingOrdersCount={pendingOrdersCount}
+                  issuedBy={actor.name}
                   onNavigate={handleSelectTab}
+                  onOpenPendingOrders={() => {
+                    setSalesSubTabRequest('orders');
+                    setActiveTab('quick-exit');
+                  }}
                   onInitializeBase={onInitializeBase}
                   onOpenNotifications={() => setNotificationsOpen(true)}
                 />
@@ -257,7 +282,9 @@ export function DashboardLayout({
                   products={products}
                   customers={customers}
                   sales={sales}
+                  orders={orders}
                   notifications={notifications}
+                  initialSubTab={salesSubTabRequest}
                   actor={actor}
                 />
               )}
@@ -272,7 +299,11 @@ export function DashboardLayout({
               )}
 
               {activeTab === 'reports' && (
-                <MonthlyReportsView products={products} sales={sales} />
+                <MonthlyReportsView
+                  products={products}
+                  sales={sales}
+                  issuedBy={actor.name}
+                />
               )}
 
               {activeTab === 'customers' && (
@@ -304,7 +335,7 @@ export function DashboardLayout({
       {/* Mobile Fixed Bottom Icon Navigation */}
       <nav
         aria-label="Navegação inferior do painel"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#141210]/95 backdrop-blur-md border-t border-stone-800 px-1 pt-1 pb-[calc(0.375rem+env(safe-area-inset-bottom))] grid grid-cols-6 gap-0.5 no-print"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#141210]/95 backdrop-blur-md border-t border-stone-800 px-1 pt-1 pb-[calc(0.375rem+env(safe-area-inset-bottom))] grid grid-cols-6 gap-0 no-print"
       >
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
@@ -324,15 +355,20 @@ export function DashboardLayout({
               {isActive && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-0 inset-x-3 h-0.5 rounded-full bg-red-500"
+                  className="absolute top-0 inset-x-2.5 h-0.5 rounded-full bg-red-500"
                 />
               )}
               <Icon className={`w-5 h-5 shrink-0 ${isActive ? 'text-red-400' : ''}`} />
-              <span className="text-[10px] font-medium leading-none truncate max-w-full">
+              <span className="text-[9.5px] min-[390px]:text-[10px] font-medium leading-tight tracking-tight text-center">
                 {item.mobileLabel}
               </span>
+              {item.id === 'quick-exit' && pendingOrdersCount > 0 && (
+                <span className="font-mono-tabular absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-stone-950 text-[9px] font-bold flex items-center justify-center leading-none">
+                  {pendingOrdersCount}
+                </span>
+              )}
               {item.id === 'customers' && pendingFeedbacksCount > 0 && (
-                <span className="font-mono-tabular absolute top-1 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-stone-950 text-[9px] font-bold flex items-center justify-center leading-none">
+                <span className="font-mono-tabular absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-stone-950 text-[9px] font-bold flex items-center justify-center leading-none">
                   {pendingFeedbacksCount}
                 </span>
               )}

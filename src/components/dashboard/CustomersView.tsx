@@ -577,7 +577,7 @@ export function CustomersView({
                 ))}
               </select>
 
-              <div className="flex items-center gap-1 p-1 bg-stone-100 dark:bg-stone-950 border border-stone-200 dark:border-stone-800 rounded-lg overflow-x-auto max-w-full">
+              <div className="flex flex-wrap items-center gap-1 p-1 bg-stone-100 dark:bg-stone-950 border border-stone-200 dark:border-stone-800 rounded-lg max-w-full">
                 <button
                   type="button"
                   onClick={() => {
@@ -714,7 +714,7 @@ export function CustomersView({
                               setSelectedCrmCustomer(offer.customer);
                               setCopiedOfferId(null);
                             }}
-                            className="text-left text-sm font-bold text-stone-900 dark:text-stone-100 hover:text-red-800 dark:hover:text-red-400 transition-colors cursor-pointer truncate block max-w-full mt-0.5"
+                            className="text-left text-sm font-bold text-stone-900 dark:text-stone-100 hover:text-red-800 dark:hover:text-red-400 transition-colors cursor-pointer break-words block max-w-full mt-0.5"
                           >
                             {offer.customer.name}
                           </button>
@@ -857,11 +857,11 @@ export function CustomersView({
               </div>
             </div>
 
-            <div className="inline-flex p-1 rounded-lg bg-stone-100 dark:bg-stone-950 border border-stone-200 dark:border-stone-800 self-start sm:self-auto">
+            <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto p-1 rounded-lg bg-stone-100 dark:bg-stone-950 border border-stone-200 dark:border-stone-800">
               <button
                 type="button"
                 onClick={() => setFeedbackTab('pending')}
-                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-3 min-h-[38px] sm:min-h-0 py-1.5 rounded-md text-xs font-medium text-center transition-colors cursor-pointer whitespace-nowrap ${
                   feedbackTab === 'pending'
                     ? 'bg-white dark:bg-stone-800 text-stone-900 dark:text-stone-100 shadow-sm'
                     : 'text-stone-600 dark:text-stone-400'
@@ -872,7 +872,7 @@ export function CustomersView({
               <button
                 type="button"
                 onClick={() => setFeedbackTab('history')}
-                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-3 min-h-[38px] sm:min-h-0 py-1.5 rounded-md text-xs font-medium text-center transition-colors cursor-pointer whitespace-nowrap ${
                   feedbackTab === 'history'
                     ? 'bg-white dark:bg-stone-800 text-stone-900 dark:text-stone-100 shadow-sm'
                     : 'text-stone-600 dark:text-stone-400'
@@ -1147,7 +1147,7 @@ export function CustomersView({
           </select>
         </div>
 
-        <div className="flex items-center gap-1 p-1 bg-stone-100 dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-lg overflow-x-auto max-w-full">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-stone-100 dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-lg max-w-full">
           <button
             type="button"
             onClick={() => setSegmentFilter('all')}
@@ -1215,7 +1215,7 @@ export function CustomersView({
                   <div key={customer.id} className="p-4 space-y-3 text-xs">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-sm font-bold text-stone-900 dark:text-stone-100 truncate">
+                        <p className="text-sm font-bold text-stone-900 dark:text-stone-100 break-words leading-snug">
                           {customer.name}
                         </p>
                         <p className="text-[11px] text-stone-500 dark:text-stone-400">
@@ -1238,12 +1238,12 @@ export function CustomersView({
 
                     <div className="space-y-1 text-[11px]">
                       {customer.phone && (
-                        <p className="text-stone-500 dark:text-stone-400 truncate">
+                        <p className="text-stone-500 dark:text-stone-400 break-words">
                           {customer.phone}
                         </p>
                       )}
                       {customer.purchasedCut && (
-                        <p className="text-red-800 dark:text-red-400 font-medium truncate">
+                        <p className="text-red-800 dark:text-red-400 font-medium break-words">
                           Carne: {customer.purchasedCut}
                         </p>
                       )}
@@ -1464,7 +1464,7 @@ export function CustomersView({
           >
             <div className="px-4 sm:px-6 py-4 border-b border-stone-200 dark:border-stone-800 flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-[11px] font-medium text-stone-500 dark:text-stone-400 truncate">
+                <p className="text-[11px] font-medium text-stone-500 dark:text-stone-400 break-words">
                   {CUSTOMER_SEGMENT_LABELS[selectedCrmCustomer.segment]} · Cadastro por{' '}
                   <span className="text-stone-800 dark:text-stone-200 font-semibold">
                     {getCustomerOwnerName(selectedCrmCustomer)}
@@ -1472,7 +1472,7 @@ export function CustomersView({
                 </p>
                 <h3
                   id="crm-drawer-title"
-                  className="text-lg font-bold text-stone-900 dark:text-stone-50 mt-0.5 truncate"
+                  className="text-lg font-bold text-stone-900 dark:text-stone-50 mt-0.5 break-words leading-snug"
                 >
                   {selectedCrmCustomer.name}
                 </h3>
@@ -1660,8 +1660,8 @@ export function CustomersView({
                           : 0;
                       return (
                         <div key={item.productId} className="space-y-1.5">
-                          <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+                          <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs">
+                            <span className="font-semibold text-stone-900 dark:text-stone-100 break-words">
                               {item.productName}
                             </span>
                             <span className="font-mono-tabular text-stone-700 dark:text-stone-200 shrink-0">
@@ -1828,7 +1828,7 @@ export function CustomersView({
             className="bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-5 sm:p-6 space-y-5 shadow-xl"
           >
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-bold text-stone-900 dark:text-stone-50 truncate">
+              <h3 className="text-base font-bold text-stone-900 dark:text-stone-50 break-words leading-snug">
                 {editingCustomer ? `Editar ${editingCustomer.name}` : 'Novo Cliente'}
               </h3>
               <button

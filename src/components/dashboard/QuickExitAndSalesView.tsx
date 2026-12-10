@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  ClipboardList,
   Plus,
   ShoppingBag,
   Trash2,
@@ -18,14 +19,24 @@ import {
   type ActivePartnerActor,
   type SaleCartLine,
 } from '../../services/firestoreService';
-import type { Customer, PaymentMethod, Product, Sale, StockNotification } from '../../types';
+import type {
+  Customer,
+  PaymentMethod,
+  Product,
+  Sale,
+  StockNotification,
+  StoreOrder,
+} from '../../types';
 import { ResilientImage } from '../ResilientImage';
+import { OrdersAndPreOrdersPanel } from './OrdersAndPreOrdersPanel';
 
 interface QuickExitAndSalesViewProps {
   products: Product[];
   customers: Customer[];
   sales: Sale[];
+  orders: StoreOrder[];
   notifications: StockNotification[];
+  initialSubTab?: 'orders' | 'direct-sale';
   actor: ActivePartnerActor;
 }
 
@@ -35,9 +46,25 @@ export function QuickExitAndSalesView({
   products,
   customers,
   sales,
+  orders,
   notifications,
+  initialSubTab,
   actor,
 }: QuickExitAndSalesViewProps) {
+  const activeOrdersCount = useMemo(
+    () => orders.filter((o) => o.status === 'pending' || o.status === 'reserved').length,
+    [orders]
+  );
+  const [subTab, setSubTab] = useState<'orders' | 'direct-sale'>(
+    initialSubTab || (activeOrdersCount > 0 ? 'orders' : 'direct-sale')
+  );
+
+  useEffect(() => {
+    if (initialSubTab) {
+      setSubTab(initialSubTab);
+    }
+  }, [initialSubTab]);
+
   const [selectedProductId, setSelectedProductId] = useState<string>(products[0]?.id || '');
   const [quantityStr, setQuantityStr] = useState<string>('1');
   const [customPriceStr, setCustomPriceStr] = useState<string>('');
@@ -210,42 +237,84 @@ export function QuickExitAndSalesView({
   );
 
   return (
-    <div className="space-y-8">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-stone-900 dark:text-stone-50">
-            Saída Rápida & Registro de Vendas
+    <div className="space-y-6 sm:space-y-8">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="text-lg sm:text-xl font-bold text-stone-900 dark:text-stone-50">
+            Vendas, Pedidos da Vitrine & Encomendas
           </h2>
           <p className="text-sm text-stone-500 dark:text-stone-400">
-            Registre saídas em segundos ou monte pedidos completos com baixa automática no estoque e atribuição ao sócio ({actor.name}).
+            Aprove pedidos recebidos da vitrine, registre encomendas personalizadas ou lance saídas rápidas no balcão ({actor.name}).
           </p>
+        </div>
+
+        <div className="grid grid-cols-2 lg:inline-flex w-full lg:w-auto items-stretch gap-1 p-1 rounded-lg bg-stone-100 dark:bg-stone-800/80 border border-stone-200 dark:border-stone-700 shrink-0">
+          <button
+            type="button"
+            onClick={() => setSubTab('orders')}
+            className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 min-h-[44px] sm:min-h-0 py-2 rounded-md text-[11px] sm:text-xs font-semibold text-center leading-tight transition-colors cursor-pointer sm:whitespace-nowrap ${
+              subTab === 'orders'
+                ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-50 shadow-xs'
+                : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-100'
+            }`}
+          >
+            <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+            <span>Pedidos & Encomendas</span>
+            {activeOrdersCount > 0 && (
+              <span className="font-mono-tabular px-1.5 py-0.5 rounded bg-amber-500 text-stone-950 text-[10px] font-bold leading-none shrink-0">
+                {activeOrdersCount}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('direct-sale')}
+            className={`inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 min-h-[44px] sm:min-h-0 py-2 rounded-md text-[11px] sm:text-xs font-semibold text-center leading-tight transition-colors cursor-pointer sm:whitespace-nowrap ${
+              subTab === 'direct-sale'
+                ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-50 shadow-xs'
+                : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-100'
+            }`}
+          >
+            <Zap className="w-3.5 h-3.5 shrink-0" />
+            <span>Venda / Saída Direta</span>
+          </button>
         </div>
       </div>
 
-      {feedback && (
-        <div
-          className={`p-4 rounded-xl border flex items-start gap-3 text-sm ${
-            feedback.type === 'error'
-              ? 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800 text-red-800 dark:text-red-200'
-              : feedback.type === 'warning'
-              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
-              : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
-          }`}
-        >
-          {feedback.type === 'success' ? (
-            <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
-          ) : (
-            <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
-          )}
-          <span>{feedback.text}</span>
-        </div>
-      )}
-
-      {activeProducts.length === 0 ? (
-        <div className="bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-xl p-8 text-center text-sm text-stone-500 dark:text-stone-400">
-          Nenhum corte cadastrado ainda. Inicialize ou cadastre produtos na aba Estoque & Cortes.
-        </div>
+      {subTab === 'orders' ? (
+        <OrdersAndPreOrdersPanel
+          orders={orders}
+          products={products}
+          customers={customers}
+          notifications={notifications}
+          actor={actor}
+        />
       ) : (
+        <>
+          {feedback && (
+            <div
+              className={`p-4 rounded-xl border flex items-start gap-3 text-sm ${
+                feedback.type === 'error'
+                  ? 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-800 text-red-800 dark:text-red-200'
+                  : feedback.type === 'warning'
+                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                  : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+              }`}
+            >
+              {feedback.type === 'success' ? (
+                <CheckCircle2 className="w-5 h-5 shrink-0 mt-0.5" />
+              ) : (
+                <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5" />
+              )}
+              <span>{feedback.text}</span>
+            </div>
+          )}
+
+          {activeProducts.length === 0 ? (
+            <div className="bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-xl p-8 text-center text-sm text-stone-500 dark:text-stone-400">
+              Nenhum corte cadastrado ainda. Inicialize ou cadastre produtos na aba Estoque & Cortes.
+            </div>
+          ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
           {/* Left: Product Selection & Quick Controls */}
           <div className="lg:col-span-7 min-w-0 bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-xl p-4 sm:p-6 space-y-5 sm:space-y-6">
@@ -279,7 +348,7 @@ export function QuickExitAndSalesView({
                         />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="font-semibold text-sm text-stone-900 dark:text-stone-100 truncate">
+                        <p className="font-semibold text-sm text-stone-900 dark:text-stone-100 break-words leading-snug">
                           {product.name}
                         </p>
                         <p className="font-mono-tabular text-xs text-stone-700 dark:text-stone-300 mt-0.5">
@@ -313,7 +382,7 @@ export function QuickExitAndSalesView({
                         key={pct}
                         type="button"
                         onClick={() => setQuantityStr(String(pct))}
-                        className={`px-3 sm:px-3.5 min-h-[44px] sm:min-h-0 py-2 rounded-lg text-xs font-mono-tabular font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`px-2 sm:px-3.5 min-h-[44px] sm:min-h-0 py-2 rounded-lg text-[11px] sm:text-xs font-mono-tabular font-medium border transition-colors cursor-pointer whitespace-nowrap text-center ${
                           parsedQty === pct
                             ? 'bg-stone-900 dark:bg-stone-100 text-stone-50 dark:text-stone-950 border-stone-900 dark:border-stone-100'
                             : 'bg-stone-50 dark:bg-stone-800 text-stone-700 dark:text-stone-200 border-stone-200 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-700'
@@ -524,7 +593,7 @@ export function QuickExitAndSalesView({
                       className="py-2.5 flex items-center justify-between gap-3 text-xs"
                     >
                       <div className="min-w-0">
-                        <p className="font-medium text-stone-900 dark:text-stone-100 truncate">
+                        <p className="font-medium text-stone-900 dark:text-stone-100 break-words">
                           {line.product.name}
                         </p>
                         <p className="font-mono-tabular text-stone-500 dark:text-stone-400">
@@ -592,10 +661,10 @@ export function QuickExitAndSalesView({
                 <div key={sale.id} className="p-4 space-y-2.5 text-xs">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="font-semibold text-sm text-stone-900 dark:text-stone-100 truncate">
+                      <p className="font-semibold text-sm text-stone-900 dark:text-stone-100 break-words leading-snug">
                         {sale.productName}
                       </p>
-                      <p className="font-mono-tabular text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
+                      <p className="font-mono-tabular text-[11px] text-stone-500 dark:text-stone-400 mt-0.5 break-words">
                         {sale.orderRef} · {sale.saleDate} ·{' '}
                         {sale.saleType === 'quick_exit' ? 'Saída Rápida' : 'Venda'}
                       </p>
@@ -611,7 +680,7 @@ export function QuickExitAndSalesView({
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100 dark:border-stone-800/70 text-[11px] text-stone-500 dark:text-stone-400">
-                    <span className="truncate">
+                    <span className="break-words">
                       {sale.customerName} · {PAYMENT_METHOD_LABELS[sale.paymentMethod]}
                     </span>
                     <span className="font-mono-tabular text-stone-700 dark:text-stone-300 shrink-0">
@@ -679,6 +748,8 @@ export function QuickExitAndSalesView({
           </>
         )}
       </div>
+        </>
+      )}
     </div>
   );
 }

@@ -6,6 +6,21 @@
     --font-display: 'Cormorant Garamond', Georgia, serif;
     --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --chart-grid: #e7e5e4;
+    --chart-axis: #78716c;
+    --chart-revenue: #292524;
+    --chart-profit: #047857;
+    --chart-cost: #a8a29e;
+    --chart-exits: #991b1b;
+  }
+
+  .dark {
+    --chart-grid: #292524;
+    --chart-axis: #a8a29e;
+    --chart-revenue: #e7e5e4;
+    --chart-profit: #34d399;
+    --chart-cost: #57534e;
+    --chart-exits: #f87171;
   }
 
   html,

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Download, Printer } from 'lucide-react';
+import { Download, FileDown, Printer } from 'lucide-react';
 import {
   formatBRL,
   formatKg,
@@ -7,11 +7,13 @@ import {
   getMonthLabel,
 } from '../../constants/catalogDefaults';
 import type { Product, Sale } from '../../types';
+import { exportMonthlyReportPdf } from '../../utils/pdfReportExporter';
 import { MonthlyRevenueProfitChart, type MonthlyChartPoint } from './DynamicCharts';
 
 interface MonthlyReportsViewProps {
   products: Product[];
   sales: Sale[];
+  issuedBy?: string;
 }
 
 interface ProductReportRow {
@@ -27,7 +29,7 @@ interface ProductReportRow {
   currentStockKg: number;
 }
 
-export function MonthlyReportsView({ products, sales }: MonthlyReportsViewProps) {
+export function MonthlyReportsView({ products, sales, issuedBy }: MonthlyReportsViewProps) {
   const currentMonth = new Date().toISOString().slice(0, 7);
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonth);
 
@@ -175,12 +177,12 @@ export function MonthlyReportsView({ products, sales }: MonthlyReportsViewProps)
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 no-print">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto no-print">
           <select
             value={selectedMonth}
             onChange={(e) => setSelectedMonth(e.target.value)}
             aria-label="Selecionar mês do relatório"
-            className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 text-sm sm:text-xs font-medium capitalize"
+            className="col-span-2 sm:w-auto min-h-[44px] sm:min-h-0 px-3.5 py-2 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-100 text-sm sm:text-xs font-medium capitalize"
           >
             {availableMonths.map((m) => (
               <option key={m} value={m}>
@@ -191,19 +193,35 @@ export function MonthlyReportsView({ products, sales }: MonthlyReportsViewProps)
 
           <button
             type="button"
-            onClick={handleExportCsv}
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 min-h-[44px] sm:min-h-0 py-2 rounded-lg border border-stone-300 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-800 dark:text-stone-200 text-xs font-semibold cursor-pointer whitespace-nowrap"
+            onClick={() =>
+              exportMonthlyReportPdf({
+                selectedMonth,
+                products,
+                sales,
+                issuedBy,
+              })
+            }
+            className="inline-flex items-center justify-center gap-2 px-3 sm:px-4 min-h-[44px] sm:min-h-0 py-2 rounded-lg bg-red-800 hover:bg-red-700 text-stone-50 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
           >
-            <Download className="w-3.5 h-3.5" />
+            <FileDown className="w-3.5 h-3.5 shrink-0" />
+            Exportar PDF
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="inline-flex items-center justify-center gap-2 px-3 sm:px-4 min-h-[44px] sm:min-h-0 py-2 rounded-lg border border-stone-300 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-800 dark:text-stone-200 text-xs font-semibold cursor-pointer whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5 shrink-0" />
             Exportar CSV
           </button>
 
           <button
             type="button"
             onClick={() => window.print()}
-            className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 min-h-[44px] sm:min-h-0 py-2 rounded-lg bg-stone-900 dark:bg-stone-100 hover:bg-stone-800 dark:hover:bg-white text-stone-50 dark:text-stone-950 text-xs font-semibold cursor-pointer whitespace-nowrap"
+            className="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-2 px-4 min-h-[44px] sm:min-h-0 py-2 rounded-lg bg-stone-900 dark:bg-stone-100 hover:bg-stone-800 dark:hover:bg-white text-stone-50 dark:text-stone-950 text-xs font-semibold cursor-pointer whitespace-nowrap"
           >
-            <Printer className="w-3.5 h-3.5" />
+            <Printer className="w-3.5 h-3.5 shrink-0" />
             Imprimir
           </button>
         </div>
@@ -251,7 +269,7 @@ export function MonthlyReportsView({ products, sales }: MonthlyReportsViewProps)
             <div key={row.productId} className="p-4 space-y-3 text-xs">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="text-sm font-bold text-stone-900 dark:text-stone-100 truncate">
+                  <p className="text-sm font-bold text-stone-900 dark:text-stone-100 break-words leading-snug">
                     {row.productName}
                   </p>
                   <p className="font-mono-tabular text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
@@ -302,7 +320,7 @@ export function MonthlyReportsView({ products, sales }: MonthlyReportsViewProps)
                 {formatKg(totals.kgSold)}
               </span>
             </div>
-            <div className="grid grid-cols-3 gap-2 pt-1">
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
               <div>
                 <p className="text-[11px] text-stone-400">Receita</p>
                 <p className="font-mono-tabular font-bold text-stone-900 dark:text-stone-100">
@@ -315,8 +333,10 @@ export function MonthlyReportsView({ products, sales }: MonthlyReportsViewProps)
                   {formatBRL(totals.cost)}
                 </p>
               </div>
-              <div>
-                <p className="text-[11px] text-stone-400">Lucro ({formatPercent(totals.revenue > 0 ? (totals.profit / totals.revenue) * 100 : 0)})</p>
+              <div className="col-span-2 pt-1 border-t border-stone-200/70 dark:border-stone-800/70 flex items-center justify-between gap-2">
+                <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                  Lucro ({formatPercent(totals.revenue > 0 ? (totals.profit / totals.revenue) * 100 : 0)})
+                </p>
                 <p className="font-mono-tabular font-bold text-emerald-700 dark:text-emerald-400">
                   {formatBRL(totals.profit)}
                 </p>

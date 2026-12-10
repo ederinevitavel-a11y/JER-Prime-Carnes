@@ -24,11 +24,15 @@ import {
   formatBRL,
   formatKg,
   HERO_BANNER_IMAGE,
+  PAYMENT_METHOD_LABELS,
   PRODUCT_IMAGES,
   resolveFallbackImage,
 } from '../constants/catalogDefaults';
-import { submitPublicCustomerFeedback } from '../services/firestoreService';
-import type { PublicCatalogItem } from '../types';
+import {
+  submitPublicCustomerFeedback,
+  submitPublicStorefrontOrder,
+} from '../services/firestoreService';
+import type { PaymentMethod, PublicCatalogItem } from '../types';
 import { ResilientImage } from './ResilientImage';
 
 interface PublicStorefrontLoginProps {
@@ -150,6 +154,19 @@ export function PublicStorefrontLogin({
   // Direct multi-cut inquiry bag for storefront visitors
   const [bagQuantities, setBagQuantities] = useState<Record<string, number>>({});
   const [copiedBag, setCopiedBag] = useState(false);
+  const [orderCustomerName, setOrderCustomerName] = useState('');
+  const [orderCustomerPhone, setOrderCustomerPhone] = useState('');
+  const [orderPaymentMethod, setOrderPaymentMethod] = useState<PaymentMethod>('PIX');
+  const [orderDeliveryDate, setOrderDeliveryDate] = useState('');
+  const [orderNotes, setOrderNotes] = useState('');
+  const [orderSubmitting, setOrderSubmitting] = useState(false);
+  const [orderError, setOrderError] = useState<string | null>(null);
+  const [submittedOrder, setSubmittedOrder] = useState<{
+    orderCode: string;
+    customerName: string;
+    itemsText: string;
+    totalText: string;
+  } | null>(null);
 
   const recommendedPackages = Math.max(1, Math.ceil(guests / 2));
   const estimatedPrice = selectedCut ? recommendedPackages * selectedCut.pricePerKg : 0;
@@ -181,6 +198,8 @@ export function PublicStorefrontLogin({
       return copy;
     });
     setCopiedBag(false);
+    setSubmittedOrder(null);
+    setOrderError(null);
   };
 
   const buildModalInquiryText = (partnerName?: string) => {
@@ -190,16 +209,65 @@ export function PublicStorefrontLogin({
     return `${greeting}Gostaria de pedir ${formatKg(recommendedPackages)} de ${selectedCut.name} (${formatBRL(selectedCut.pricePerKg)}/${unit} · total estimado ${formatBRL(estimatedPrice)}) para aproximadamente ${guests} pessoas.`;
   };
 
-  const buildFullBagText = (partnerName?: string) => {
+  const buildFullBagText = (partnerName?: string, orderCodeOverride?: string) => {
     const greeting = partnerName ? `Olá, ${partnerName}! ` : 'Olá, equipe JER PRIME CARNES! ';
     if (bagItems.length === 0) {
       return `${greeting}Gostaria de consultar os cortes e fechar um pedido na JER PRIME CARNES.`;
     }
+    const codeTag = orderCodeOverride ? ` (Pedido ${orderCodeOverride})` : '';
+    const clientLine = orderCustomerName.trim()
+      ? `\nCliente: ${orderCustomerName.trim()}${orderCustomerPhone.trim() ? ` · ${orderCustomerPhone.trim()}` : ''}`
+      : '';
+    const paymentLine = `\nPagamento: ${PAYMENT_METHOD_LABELS[orderPaymentMethod]}`;
+    const deliveryLine = orderDeliveryDate ? `\nData desejada: ${orderDeliveryDate.split('-').reverse().join('/')}` : '';
+    const notesLine = orderNotes.trim() ? `\nObs: ${orderNotes.trim()}` : '';
     const lines = bagItems.map(
       ({ item, qty }) =>
         `- ${formatKg(qty)} de ${item.name} (${formatBRL(item.pricePerKg)}/${item.unitLabel || 'pacote'} = ${formatBRL(qty * item.pricePerKg)})`
     );
-    return `${greeting}Gostaria de fechar o seguinte pedido na JER PRIME CARNES:\n${lines.join('\n')}\nTotal estimado: ${formatBRL(bagTotalPrice)} (${formatKg(bagTotalPackages)}).`;
+    return `${greeting}Gostaria de fechar o seguinte pedido${codeTag} na JER PRIME CARNES:\n${lines.join('\n')}\nTotal estimado: ${formatBRL(bagTotalPrice)} (${formatKg(bagTotalPackages)}).${clientLine}${paymentLine}${deliveryLine}${notesLine}`;
+  };
+
+  const handleSavePublicOrder = async (preferredPartner = ''): Promise<string | null> => {
+    if (bagItems.length === 0) return null;
+    if (submittedOrder) return submittedOrder.orderCode;
+
+    setOrderSubmitting(true);
+    setOrderError(null);
+    try {
+      const res = await submitPublicStorefrontOrder({
+        customerName: orderCustomerName,
+        customerPhone: orderCustomerPhone,
+        deliveryDate: orderDeliveryDate,
+        paymentMethod: orderPaymentMethod,
+        preferredPartner,
+        notes: orderNotes,
+        items: bagItems.map(({ item, qty }) => ({
+          productId: item.id,
+          productName: item.name,
+          quantityKg: qty,
+          unitPricePerKg: item.pricePerKg,
+        })),
+      });
+      setSubmittedOrder({
+        orderCode: res.orderCode,
+        customerName: orderCustomerName.trim(),
+        itemsText: bagItems
+          .map(({ item, qty }) => `${formatKg(qty)} de ${item.name}`)
+          .join(' · '),
+        totalText: formatBRL(bagTotalPrice),
+      });
+      return res.orderCode;
+    } catch (err) {
+      setOrderError(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível registrar o pedido. Preencha nome e WhatsApp e tente novamente.'
+      );
+      return null;
+    } finally {
+      setOrderSubmitting(false);
+    }
   };
 
   const handleCopyModalInquiry = async () => {
@@ -271,7 +339,7 @@ export function PublicStorefrontLogin({
               className="h-8 sm:h-9 w-8 sm:w-9 object-cover rounded-full shrink-0"
               containerClassName="h-8 sm:h-9 w-8 sm:w-9 rounded-full overflow-hidden shrink-0"
             />
-            <span className="font-display text-base sm:text-xl font-bold tracking-wide text-stone-50 truncate">
+            <span className="font-display text-sm min-[380px]:text-base sm:text-xl font-bold tracking-wide text-stone-50 whitespace-nowrap">
               JER PRIME CARNES
             </span>
           </a>
@@ -359,7 +427,7 @@ export function PublicStorefrontLogin({
             <div className="pt-5 border-t border-stone-800/80 grid grid-cols-2 sm:grid-cols-3 gap-4 sm:gap-6">
               {catalog.slice(0, 2).map((item) => (
                 <div key={item.id} className="min-w-0">
-                  <p className="text-[11px] sm:text-xs text-stone-400 truncate">{item.name}</p>
+                  <p className="text-[11px] sm:text-xs text-stone-400 break-words leading-snug">{item.name}</p>
                   <p className="font-mono-tabular text-base sm:text-lg font-semibold text-stone-50 mt-0.5 break-words">
                     {formatBRL(item.pricePerKg)}
                     <span className="text-[11px] font-normal text-stone-400">
@@ -471,8 +539,8 @@ export function PublicStorefrontLogin({
                       </span>
                     </div>
 
-                    <div className="flex items-baseline justify-between gap-3 pt-0.5">
-                      <h3 className="font-display text-2xl sm:text-3xl font-semibold text-stone-50">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 pt-0.5">
+                      <h3 className="font-display text-2xl sm:text-3xl font-semibold text-stone-50 break-words">
                         {item.name}
                       </h3>
                       <p className="font-mono-tabular text-lg sm:text-xl font-bold text-stone-50 shrink-0">
@@ -483,7 +551,7 @@ export function PublicStorefrontLogin({
                       </p>
                     </div>
 
-                    <p className="text-sm text-stone-300 leading-relaxed line-clamp-2">
+                    <p className="text-sm text-stone-300 leading-relaxed">
                       {item.description}
                     </p>
 
@@ -586,7 +654,11 @@ export function PublicStorefrontLogin({
 
                 <button
                   type="button"
-                  onClick={() => setBagQuantities({})}
+                  onClick={() => {
+                    setBagQuantities({});
+                    setSubmittedOrder(null);
+                    setOrderError(null);
+                  }}
                   aria-label="Limpar seleção"
                   className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg border border-stone-700 hover:border-stone-500 text-stone-400 hover:text-stone-100 cursor-pointer"
                 >
@@ -604,22 +676,178 @@ export function PublicStorefrontLogin({
               </div>
             </div>
 
+            {submittedOrder ? (
+              <div className="p-4 rounded-xl bg-emerald-950/40 border border-emerald-700/60 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-start gap-2.5">
+                    <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                    <div className="space-y-0.5">
+                      <p className="text-sm font-semibold text-emerald-100">
+                        Pedido {submittedOrder.orderCode} registrado como pendente para os sócios!
+                      </p>
+                      <p className="text-xs text-emerald-200/80">
+                        {submittedOrder.customerName} · {submittedOrder.itemsText} · {submittedOrder.totalText}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBagQuantities({});
+                      setSubmittedOrder(null);
+                      setOrderNotes('');
+                      setOrderDeliveryDate('');
+                    }}
+                    className="px-3 py-1.5 rounded-lg border border-emerald-700/70 text-emerald-100 hover:bg-emerald-900/50 text-xs font-medium cursor-pointer whitespace-nowrap self-start sm:self-center"
+                  >
+                    Novo Pedido
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="pt-4 border-t border-stone-800/80 space-y-3.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-stone-200">
+                    Seus dados para registrar o pedido no painel e enviar no WhatsApp:
+                  </p>
+                </div>
+
+                {orderError && (
+                  <p className="text-xs text-red-300 bg-red-950/50 border border-red-800/70 p-3 rounded-lg">
+                    {orderError}
+                  </p>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label htmlFor="vitrine-order-name" className="block text-[11px] font-medium text-stone-400 mb-1">
+                      Seu Nome *
+                    </label>
+                    <input
+                      id="vitrine-order-name"
+                      type="text"
+                      maxLength={100}
+                      placeholder="Ex: Carlos Mendes"
+                      value={orderCustomerName}
+                      onChange={(e) => {
+                        setOrderCustomerName(e.target.value);
+                        setOrderError(null);
+                      }}
+                      className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-stone-700 bg-[#0D0C0B] text-stone-100 placeholder:text-stone-500 text-sm focus:outline-none focus:ring-2 focus:ring-red-700"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="vitrine-order-phone" className="block text-[11px] font-medium text-stone-400 mb-1">
+                      Seu WhatsApp / Telefone *
+                    </label>
+                    <input
+                      id="vitrine-order-phone"
+                      type="tel"
+                      maxLength={30}
+                      placeholder="(11) 99999-9999"
+                      value={orderCustomerPhone}
+                      onChange={(e) => {
+                        setOrderCustomerPhone(e.target.value);
+                        setOrderError(null);
+                      }}
+                      className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-stone-700 bg-[#0D0C0B] text-stone-100 placeholder:text-stone-500 font-mono-tabular text-sm focus:outline-none focus:ring-2 focus:ring-red-700"
+                    />
+                  </div>
+
+                  <div>
+                    <label htmlFor="vitrine-order-payment" className="block text-[11px] font-medium text-stone-400 mb-1">
+                      Pagamento Preferido
+                    </label>
+                    <select
+                      id="vitrine-order-payment"
+                      value={orderPaymentMethod}
+                      onChange={(e) => setOrderPaymentMethod(e.target.value as PaymentMethod)}
+                      className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-stone-700 bg-[#0D0C0B] text-stone-100 text-sm focus:outline-none focus:ring-2 focus:ring-red-700"
+                    >
+                      {(Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[]).map((method) => (
+                        <option key={method} value={method}>
+                          {PAYMENT_METHOD_LABELS[method]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label htmlFor="vitrine-order-date" className="block text-[11px] font-medium text-stone-400 mb-1">
+                      Data desejada (opcional)
+                    </label>
+                    <input
+                      id="vitrine-order-date"
+                      type="date"
+                      value={orderDeliveryDate}
+                      onChange={(e) => setOrderDeliveryDate(e.target.value)}
+                      className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-stone-700 bg-[#0D0C0B] text-stone-100 font-mono-tabular text-sm focus:outline-none focus:ring-2 focus:ring-red-700"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-end">
+                  <div className="flex-1">
+                    <label htmlFor="vitrine-order-notes" className="block text-[11px] font-medium text-stone-400 mb-1">
+                      Observações / Detalhes da encomenda (opcional)
+                    </label>
+                    <input
+                      id="vitrine-order-notes"
+                      type="text"
+                      maxLength={300}
+                      placeholder="Ex: Retirar sábado à tarde, peças embaladas para churrasco..."
+                      value={orderNotes}
+                      onChange={(e) => setOrderNotes(e.target.value)}
+                      className="w-full min-h-[42px] px-3 py-2 rounded-lg border border-stone-700 bg-[#0D0C0B] text-stone-100 placeholder:text-stone-500 text-sm focus:outline-none focus:ring-2 focus:ring-red-700"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={orderSubmitting}
+                    onClick={() => void handleSavePublicOrder('')}
+                    className="inline-flex items-center justify-center gap-2 px-5 min-h-[42px] rounded-lg bg-red-800 hover:bg-red-700 disabled:opacity-60 text-stone-50 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    {orderSubmitting ? 'Registrando...' : 'Confirmar Pedido Pendente'}
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="pt-4 border-t border-stone-800/80 space-y-2.5">
               <p className="text-xs font-medium text-stone-300">
-                Enviar pedido direto pelo WhatsApp para fechar:
+                Enviar pedido direto pelo WhatsApp para fechar (também registra no painel automaticamente):
               </p>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 {STORE_WHATSAPP_CONTACTS.map((contact) => (
                   <a
                     key={contact.id}
-                    href={buildWhatsAppUrl(contact.waNumber, buildFullBagText(contact.name))}
+                    href={buildWhatsAppUrl(
+                      contact.waNumber,
+                      buildFullBagText(contact.name, submittedOrder?.orderCode)
+                    )}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center justify-between gap-2 px-4 min-h-[44px] py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold transition-colors min-w-0"
+                    onClick={(e) => {
+                      const digits = orderCustomerPhone.replace(/\D/g, '');
+                      if (!submittedOrder && (orderCustomerName.trim().length < 2 || digits.length < 8)) {
+                        e.preventDefault();
+                        setOrderError(
+                          'Informe seu nome e telefone/WhatsApp acima para registrar o pedido pendente e abrir o WhatsApp.'
+                        );
+                        return;
+                      }
+                      if (!submittedOrder) {
+                        void handleSavePublicOrder(contact.name);
+                      }
+                    }}
+                    className="inline-flex flex-wrap items-center justify-between gap-2 px-4 min-h-[44px] py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold transition-colors min-w-0"
                   >
                     <span className="inline-flex items-center gap-2 min-w-0">
                       <MessageCircle className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{contact.name}</span>
+                      <span className="break-words">{contact.name}</span>
                     </span>
                     <span className="font-mono-tabular text-[11px] text-emerald-100 whitespace-nowrap shrink-0">
                       {contact.displayPhone}
@@ -927,11 +1155,11 @@ export function PublicStorefrontLogin({
                 <div className="min-w-0">
                   <h3
                     id="tips-modal-title"
-                    className="font-display text-xl sm:text-2xl font-semibold text-stone-50 truncate"
+                    className="font-display text-lg sm:text-2xl font-semibold text-stone-50 break-words leading-snug"
                   >
                     Guia de Churrasco JER PRIME
                   </h3>
-                  <p className="text-xs text-stone-400 truncate">
+                  <p className="text-xs text-stone-400 break-words leading-snug">
                     Preparo ideal para Picanha Black Friboi e Contrafilé 1953
                   </p>
                 </div>
@@ -1240,12 +1468,12 @@ export function PublicStorefrontLogin({
               <div className="flex items-center gap-2.5 min-w-0">
                 <BookOpen className="w-5 h-5 text-amber-500 shrink-0" />
                 <div className="min-w-0">
-                  <p className="text-[11px] font-medium tracking-widest text-amber-500/90 uppercase truncate">
+                  <p className="text-[11px] font-medium tracking-widest text-amber-500/90 uppercase break-words leading-snug">
                     Origem, História & Anatomia no Boi
                   </p>
                   <h3
                     id="heritage-modal-title"
-                    className="font-display text-xl sm:text-2xl font-semibold text-stone-50 truncate"
+                    className="font-display text-lg sm:text-2xl font-semibold text-stone-50 break-words leading-snug"
                   >
                     Conheça onde nasce cada corte nobre
                   </h3>
@@ -1607,12 +1835,12 @@ export function PublicStorefrontLogin({
               <div className="flex items-center gap-2.5 min-w-0">
                 <MessageSquare className="w-5 h-5 text-amber-500 shrink-0" />
                 <div className="min-w-0">
-                  <p className="text-[11px] font-medium tracking-widest text-amber-500/90 uppercase truncate">
+                  <p className="text-[11px] font-medium tracking-widest text-amber-500/90 uppercase break-words leading-snug">
                     Atendimento · JER PRIME CARNES
                   </p>
                   <h3
                     id="feedback-modal-title"
-                    className="font-display text-xl sm:text-2xl font-semibold text-stone-50 truncate"
+                    className="font-display text-lg sm:text-2xl font-semibold text-stone-50 break-words leading-snug"
                   >
                     Deixe seu Feedback
                   </h3>

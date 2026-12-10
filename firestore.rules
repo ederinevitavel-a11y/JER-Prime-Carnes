@@ -12,7 +12,7 @@ service cloud.firestore {
     }
 
     function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email is string;
+      return isSignedIn() && request.auth.token.email is string;
     }
 
     function isStoreDoc(data) {
@@ -46,6 +46,10 @@ service cloud.firestore {
       );
     }
 
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
     match /partners/{partnerEmail} {
       allow get: if isVerified() && (isPartner() || request.auth.token.email == partnerEmail);
       allow list: if isPartner();
@@ -61,38 +65,105 @@ service cloud.firestore {
 
     match /publicCatalog/{productId} {
       allow get, list: if true;
-      allow create, update, delete: if isPartner();
+      allow create, update, delete: if isPartner() && isValidId(productId);
     }
 
     match /products/{productId} {
       allow get, list: if isPartner();
-      allow create, update, delete: if isPartner();
+      allow create, update, delete: if isPartner() && isValidId(productId);
     }
 
     match /customers/{customerId} {
       allow get, list: if isPartner();
-      allow create, update, delete: if isPartner();
+      allow create, update, delete: if isPartner() && isValidId(customerId);
     }
 
     match /sales/{saleId} {
       allow get, list: if isPartner();
-      allow create, update, delete: if isPartner();
+      allow create, update, delete: if isPartner() && isValidId(saleId);
     }
 
     match /stockMovements/{movementId} {
       allow get, list: if isPartner();
-      allow create, update, delete: if isPartner();
+      allow create, update, delete: if isPartner() && isValidId(movementId);
     }
 
     match /notifications/{notificationId} {
       allow get, list: if isPartner();
-      allow create, update, delete: if isPartner();
+      allow create, update, delete: if isPartner() && isValidId(notificationId);
+    }
+
+    function isValidPublicStoreOrder(orderId, data) {
+      return isStoreDoc(data) &&
+        data.keys().hasAll([
+          'id', 'storeId', 'orderCode', 'source', 'status',
+          'customerId', 'customerName', 'customerPhone', 'deliveryDate',
+          'paymentMethod', 'preferredPartner', 'items', 'itemsSummary',
+          'totalPackages', 'estimatedTotal', 'notes',
+          'createdByUid', 'createdByName', 'approvedByUid', 'approvedByName',
+          'saleOrderRef', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'storeId', 'orderCode', 'source', 'status',
+          'customerId', 'customerName', 'customerPhone', 'deliveryDate',
+          'paymentMethod', 'preferredPartner', 'items', 'itemsSummary',
+          'totalPackages', 'estimatedTotal', 'notes',
+          'createdByUid', 'createdByName', 'approvedByUid', 'approvedByName',
+          'saleOrderRef', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == orderId &&
+        data.orderCode is string && data.orderCode.size() >= 3 && data.orderCode.size() <= 32 &&
+        data.source == 'storefront' &&
+        data.status == 'pending' &&
+        data.customerId == '' &&
+        data.createdByUid == '' &&
+        data.approvedByUid == '' &&
+        data.approvedByName == '' &&
+        data.saleOrderRef == '' &&
+        data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 100 &&
+        data.customerPhone is string && data.customerPhone.size() >= 8 && data.customerPhone.size() <= 30 &&
+        data.deliveryDate is string && data.deliveryDate.size() <= 10 &&
+        data.paymentMethod in ['PIX', 'Cartao Credito', 'Cartao Debito', 'Dinheiro', 'Faturado'] &&
+        data.preferredPartner is string && data.preferredPartner.size() <= 80 &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 20 && data.items[0] is map &&
+        data.itemsSummary is string && data.itemsSummary.size() >= 1 && data.itemsSummary.size() <= 300 &&
+        data.totalPackages is number && data.totalPackages > 0 && data.totalPackages <= 500 &&
+        data.estimatedTotal is number && data.estimatedTotal >= 0 && data.estimatedTotal <= 500000 &&
+        data.notes is string && data.notes.size() <= 300 &&
+        data.createdByName is string && data.createdByName.size() <= 80 &&
+        data.createdAt == request.time &&
+        data.updatedAt == request.time;
     }
 
     match /customerFeedbacks/{feedbackId} {
       allow get, list: if isPartner();
-      allow create: if isStoreDoc(request.resource.data) && request.resource.data.status == 'pending';
-      allow update, delete: if isPartner();
+      allow create: if isValidId(feedbackId) && (
+        isPartner() || (
+          isStoreDoc(request.resource.data) &&
+          request.resource.data.id == feedbackId &&
+          request.resource.data.status == 'pending' &&
+          request.resource.data.linkedCustomerId == '' &&
+          request.resource.data.linkedCustomerName == '' &&
+          request.resource.data.assignedPartnerEmail == '' &&
+          request.resource.data.assignedPartnerName == '' &&
+          request.resource.data.linkedByUid == '' &&
+          request.resource.data.linkedByName == '' &&
+          request.resource.data.customerName is string && request.resource.data.customerName.size() >= 2 && request.resource.data.customerName.size() <= 100 &&
+          request.resource.data.phone is string && request.resource.data.phone.size() >= 8 && request.resource.data.phone.size() <= 30 &&
+          request.resource.data.purchasedCut is string && request.resource.data.purchasedCut.size() >= 1 && request.resource.data.purchasedCut.size() <= 80 &&
+          request.resource.data.rating is number && request.resource.data.rating >= 1 && request.resource.data.rating <= 5 &&
+          request.resource.data.message is string && request.resource.data.message.size() >= 3 && request.resource.data.message.size() <= 500
+        )
+      );
+      allow update, delete: if isPartner() && isValidId(feedbackId);
+    }
+
+    match /storeOrders/{orderId} {
+      allow get, list: if isPartner();
+      allow create: if isValidId(orderId) && (
+        isPartner() || isValidPublicStoreOrder(orderId, request.resource.data)
+      );
+      allow update, delete: if isPartner() && isValidId(orderId);
     }
   }
 }

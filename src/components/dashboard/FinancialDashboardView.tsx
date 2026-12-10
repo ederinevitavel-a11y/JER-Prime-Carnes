@@ -2,24 +2,33 @@ import { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
+  Calendar,
+  ClipboardList,
+  FileDown,
   Package,
+  ShoppingBag,
   TrendingUp,
 } from 'lucide-react';
+import { exportMonthlyReportPdf } from '../../utils/pdfReportExporter';
 import {
   formatBRL,
   formatKg,
   formatPercent,
   getMonthLabel,
+  PAYMENT_METHOD_LABELS,
 } from '../../constants/catalogDefaults';
 import type {
   DashboardTab,
+  OrderStatus,
   Product,
   Sale,
   StockMovement,
   StockNotification,
+  StoreOrder,
 } from '../../types';
 import {
   MonthlyRevenueProfitChart,
+  NobleCutsPeriodRecharts,
   PartnerActivityChart,
   ProductShareDonutChart,
   type MonthlyChartPoint,
@@ -30,9 +39,13 @@ import {
 interface FinancialDashboardViewProps {
   products: Product[];
   sales: Sale[];
+  orders?: StoreOrder[];
   movements: StockMovement[];
   notifications: StockNotification[];
+  pendingOrdersCount?: number;
+  issuedBy?: string;
   onNavigate: (tab: DashboardTab) => void;
+  onOpenPendingOrders?: () => void;
   onInitializeBase: () => Promise<void>;
   onOpenNotifications: () => void;
 }
@@ -44,17 +57,51 @@ const SLICE_COLORS = [
   { colorClass: 'bg-emerald-700', strokeColor: '#047857' },
 ];
 
+type DashboardOrderTab = 'active' | 'preorder' | 'storefront' | 'completed';
+
+const ORDER_STATUS_TEXT: Record<OrderStatus, string> = {
+  pending: 'Pendente',
+  reserved: 'Encomenda Reservada',
+  completed: 'Aprovado & Faturado',
+  cancelled: 'Cancelado',
+};
+
+function formatDateBr(isoDate?: string): string {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return '';
+  const [y, m, d] = isoDate.split('-');
+  return `${d}/${m}/${y}`;
+}
+
+function resolveOrderMonth(order: StoreOrder, fallbackMonth: string): string {
+  if (order.deliveryDate && /^\d{4}-\d{2}-\d{2}$/.test(order.deliveryDate)) {
+    return order.deliveryDate.slice(0, 7);
+  }
+  try {
+    const dt = order.createdAt?.toDate?.();
+    if (dt) return dt.toISOString().slice(0, 7);
+  } catch {
+    // fallback below
+  }
+  return fallbackMonth;
+}
+
 export function FinancialDashboardView({
   products,
   sales,
+  orders = [],
   movements,
   notifications,
+  pendingOrdersCount = 0,
+  issuedBy,
   onNavigate,
+  onOpenPendingOrders,
   onInitializeBase,
   onOpenNotifications,
 }: FinancialDashboardViewProps) {
   const currentMonth = new Date().toISOString().slice(0, 7);
+  const todayIso = new Date().toISOString().slice(0, 10);
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonth);
+  const [orderTab, setOrderTab] = useState<DashboardOrderTab>('active');
   const [seeding, setSeeding] = useState(false);
 
   const availableMonths = useMemo(() => {
@@ -62,8 +109,11 @@ export function FinancialDashboardView({
     for (const s of sales) {
       if (s.saleMonth) set.add(s.saleMonth);
     }
+    for (const o of orders) {
+      set.add(resolveOrderMonth(o, currentMonth));
+    }
     return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [sales, currentMonth]);
+  }, [sales, orders, currentMonth]);
 
   const monthSales = useMemo(
     () => sales.filter((s) => s.saleMonth === selectedMonth),
@@ -81,6 +131,67 @@ export function FinancialDashboardView({
   const totalStockKg = products.reduce((acc, p) => acc + p.stockKg, 0);
 
   const activeAlerts = notifications.filter((n) => n.status !== 'resolved');
+
+  const ordersSummary = useMemo(() => {
+    const catalogIds = new Set(products.map((p) => p.id));
+    const active = orders.filter((o) => o.status === 'pending' || o.status === 'reserved');
+    const activePreOrders = active.filter((o) => o.source === 'custom_preorder');
+    const activeStorefront = active.filter((o) => o.source === 'storefront');
+    const allPreOrders = orders.filter((o) => o.source === 'custom_preorder');
+    const allStorefront = orders.filter((o) => o.source === 'storefront');
+
+    const monthOrders = orders.filter(
+      (o) => resolveOrderMonth(o, currentMonth) === selectedMonth
+    );
+    const monthCompleted = monthOrders.filter((o) => o.status === 'completed');
+    const monthCancelled = monthOrders.filter((o) => o.status === 'cancelled');
+
+    let reservedCatalogPackages = 0;
+    for (const order of active) {
+      for (const item of order.items) {
+        if (catalogIds.has(item.productId)) {
+          reservedCatalogPackages += item.quantityKg;
+        }
+      }
+    }
+
+    const sortedActive = [...active].sort((a, b) => {
+      if (a.deliveryDate && b.deliveryDate) return a.deliveryDate.localeCompare(b.deliveryDate);
+      if (a.deliveryDate) return -1;
+      if (b.deliveryDate) return 1;
+      return 0;
+    });
+
+    const overdueOrTodayCount = active.filter(
+      (o) => Boolean(o.deliveryDate) && o.deliveryDate <= todayIso
+    ).length;
+
+    return {
+      active: sortedActive,
+      activeEstimatedTotal: active.reduce((acc, o) => acc + o.estimatedTotal, 0),
+      activeTotalPackages: active.reduce((acc, o) => acc + o.totalPackages, 0),
+      activePreOrdersCount: activePreOrders.length,
+      activePreOrdersTotal: activePreOrders.reduce((acc, o) => acc + o.estimatedTotal, 0),
+      activePreOrdersPackages: activePreOrders.reduce((acc, o) => acc + o.totalPackages, 0),
+      activeStorefrontCount: activeStorefront.length,
+      activeStorefrontTotal: activeStorefront.reduce((acc, o) => acc + o.estimatedTotal, 0),
+      activeStorefrontPackages: activeStorefront.reduce((acc, o) => acc + o.totalPackages, 0),
+      allPreOrders,
+      allStorefront,
+      monthCompleted,
+      monthCompletedTotal: monthCompleted.reduce((acc, o) => acc + o.estimatedTotal, 0),
+      monthCancelledCount: monthCancelled.length,
+      reservedCatalogPackages,
+      overdueOrTodayCount,
+    };
+  }, [orders, products, selectedMonth, currentMonth, todayIso]);
+
+  const displayedOrders = useMemo(() => {
+    if (orderTab === 'active') return ordersSummary.active;
+    if (orderTab === 'preorder') return ordersSummary.allPreOrders;
+    if (orderTab === 'storefront') return ordersSummary.allStorefront;
+    return ordersSummary.monthCompleted;
+  }, [orderTab, ordersSummary]);
 
   const chartSeries: MonthlyChartPoint[] = useMemo(() => {
     const byMonth = new Map<string, MonthlyChartPoint>();
@@ -180,7 +291,7 @@ export function FinancialDashboardView({
           </p>
         </div>
 
-        <div className="flex items-center">
+        <div className="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2.5 w-full sm:w-auto">
           <select
             value={selectedMonth}
             onChange={(e) => setSelectedMonth(e.target.value)}
@@ -193,6 +304,22 @@ export function FinancialDashboardView({
               </option>
             ))}
           </select>
+
+          <button
+            type="button"
+            onClick={() =>
+              exportMonthlyReportPdf({
+                selectedMonth,
+                products,
+                sales,
+                issuedBy,
+              })
+            }
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 min-h-[44px] sm:min-h-0 py-2 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-800 dark:text-stone-100 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <FileDown className="w-3.5 h-3.5 text-red-800 dark:text-red-400" />
+            Exportar PDF
+          </button>
         </div>
       </div>
 
@@ -215,6 +342,34 @@ export function FinancialDashboardView({
           >
             <Package className="w-4 h-4" />
             {seeding ? 'Carregando...' : 'Inicializar Cortes Base'}
+          </button>
+        </div>
+      )}
+
+      {/* Pending Storefront Orders & Pre-Orders Banner */}
+      {pendingOrdersCount > 0 && (
+        <div className="bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-300 dark:border-emerald-800 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <ShoppingBag className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-sm font-semibold text-emerald-950 dark:text-emerald-100">
+                {pendingOrdersCount}{' '}
+                {pendingOrdersCount === 1
+                  ? 'pedido ou encomenda aguardando aprovação'
+                  : 'pedidos e encomendas aguardando aprovação'}
+              </p>
+              <p className="text-xs text-emerald-800 dark:text-emerald-300 mt-0.5">
+                Aprove com 1 clique para registrar o faturamento e dar baixa automática no estoque.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => (onOpenPendingOrders ? onOpenPendingOrders() : onNavigate('quick-exit'))}
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-0 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            Ver Pedidos e Dar Baixa
           </button>
         </div>
       )}
@@ -313,9 +468,283 @@ export function FinancialDashboardView({
           </p>
           <p className="text-xs text-stone-500 dark:text-stone-400 font-mono-tabular break-words">
             Potencial venda: {formatBRL(inventorySaleValue)} (Custo: {formatBRL(inventoryCostValue)})
+            {ordersSummary.reservedCatalogPackages > 0 &&
+              ` · Comprometido em pedidos/encomendas: ${formatKg(ordersSummary.reservedCatalogPackages)}`}
           </p>
         </div>
       </div>
+
+      {/* Orders & Custom Pre-Orders (Encomendas) Dashboard Section */}
+      <section className="bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-xl p-4 sm:p-6 space-y-5 min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <ClipboardList className="w-4 h-4 text-red-800 dark:text-red-400 shrink-0" />
+              <h3 className="text-sm sm:text-base font-bold text-stone-900 dark:text-stone-100 break-words">
+                Encomendas &amp; Pedidos da Vitrine
+              </h3>
+            </div>
+            <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 break-words">
+              Visão em tempo real das encomendas agendadas, pedidos da vitrine aguardando baixa e faturamento concluído.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => (onOpenPendingOrders ? onOpenPendingOrders() : onNavigate('quick-exit'))}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-4 min-h-[42px] sm:min-h-0 py-2 rounded-lg border border-stone-300 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-800 dark:text-stone-100 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            Gerenciar Pedidos &amp; Encomendas
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* 4 Structured Tabular Order Summary Cells */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-stone-200 dark:border-stone-800 rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-stone-200 dark:divide-stone-800 bg-stone-50/60 dark:bg-stone-950/50">
+          <div className="p-3.5 sm:p-4 space-y-1 min-w-0">
+            <p className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+              Em Aberto (A Faturar)
+            </p>
+            <p className="font-mono-tabular text-lg font-bold text-stone-900 dark:text-stone-50 break-words">
+              {formatBRL(ordersSummary.activeEstimatedTotal)}
+            </p>
+            <p className="text-[11px] text-stone-500 dark:text-stone-400 font-mono-tabular break-words">
+              {ordersSummary.active.length} em aberto · {formatKg(ordersSummary.activeTotalPackages)}
+              {ordersSummary.overdueOrTodayCount > 0 &&
+                ` · ${ordersSummary.overdueOrTodayCount} p/ hoje ou atrasada`}
+            </p>
+          </div>
+
+          <div className="p-3.5 sm:p-4 space-y-1 min-w-0">
+            <p className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+              Encomendas Agendadas
+            </p>
+            <p className="font-mono-tabular text-lg font-bold text-amber-700 dark:text-amber-400 break-words">
+              {ordersSummary.activePreOrdersCount}{' '}
+              <span className="text-xs font-semibold">
+                {ordersSummary.activePreOrdersCount === 1 ? 'encomenda' : 'encomendas'}
+              </span>
+            </p>
+            <p className="text-[11px] text-stone-500 dark:text-stone-400 font-mono-tabular break-words">
+              {formatBRL(ordersSummary.activePreOrdersTotal)} ·{' '}
+              {formatKg(ordersSummary.activePreOrdersPackages)}
+            </p>
+          </div>
+
+          <div className="p-3.5 sm:p-4 space-y-1 min-w-0">
+            <p className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+              Pedidos da Vitrine (Pendentes)
+            </p>
+            <p className="font-mono-tabular text-lg font-bold text-emerald-700 dark:text-emerald-400 break-words">
+              {ordersSummary.activeStorefrontCount}{' '}
+              <span className="text-xs font-semibold">
+                {ordersSummary.activeStorefrontCount === 1 ? 'pedido' : 'pedidos'}
+              </span>
+            </p>
+            <p className="text-[11px] text-stone-500 dark:text-stone-400 font-mono-tabular break-words">
+              {formatBRL(ordersSummary.activeStorefrontTotal)} ·{' '}
+              {formatKg(ordersSummary.activeStorefrontPackages)}
+            </p>
+          </div>
+
+          <div className="p-3.5 sm:p-4 space-y-1 min-w-0">
+            <p className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+              Concluídas ({selectedMonth})
+            </p>
+            <p className="font-mono-tabular text-lg font-bold text-stone-900 dark:text-stone-50 break-words">
+              {formatBRL(ordersSummary.monthCompletedTotal)}
+            </p>
+            <p className="text-[11px] text-stone-500 dark:text-stone-400 font-mono-tabular break-words">
+              {ordersSummary.monthCompleted.length} aprovadas
+              {ordersSummary.monthCancelledCount > 0 &&
+                ` · ${ordersSummary.monthCancelledCount} canceladas`}
+            </p>
+          </div>
+        </div>
+
+        {/* Interactive Filter Tabs */}
+        <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto gap-1 p-1 rounded-xl bg-stone-100 dark:bg-stone-800/80 border border-stone-200 dark:border-stone-700">
+          <button
+            type="button"
+            onClick={() => setOrderTab('active')}
+            className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors text-center leading-tight cursor-pointer ${
+              orderTab === 'active'
+                ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-50 shadow-xs'
+                : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-50'
+            }`}
+          >
+            Em Aberto ({ordersSummary.active.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setOrderTab('preorder')}
+            className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors text-center leading-tight cursor-pointer ${
+              orderTab === 'preorder'
+                ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-50 shadow-xs'
+                : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-50'
+            }`}
+          >
+            Encomendas ({ordersSummary.allPreOrders.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setOrderTab('storefront')}
+            className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors text-center leading-tight cursor-pointer ${
+              orderTab === 'storefront'
+                ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-50 shadow-xs'
+                : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-50'
+            }`}
+          >
+            Vitrine ({ordersSummary.allStorefront.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setOrderTab('completed')}
+            className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors text-center leading-tight cursor-pointer ${
+              orderTab === 'completed'
+                ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-50 shadow-xs'
+                : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-50'
+            }`}
+          >
+            Concluídas ({ordersSummary.monthCompleted.length})
+          </button>
+        </div>
+
+        {/* Orders List */}
+        {displayedOrders.length === 0 ? (
+          <div className="py-6 text-center space-y-2 border-t border-stone-100 dark:border-stone-800">
+            <p className="text-xs sm:text-sm text-stone-500 dark:text-stone-400">
+              {orderTab === 'active'
+                ? 'Nenhum pedido da vitrine ou encomenda pendente no momento.'
+                : orderTab === 'preorder'
+                ? 'Nenhuma encomenda personalizada registrada ainda.'
+                : orderTab === 'storefront'
+                ? 'Nenhum pedido recebido pela vitrine pública ainda.'
+                : `Nenhuma encomenda ou pedido concluído em ${selectedMonth}.`}
+            </p>
+            <button
+              type="button"
+              onClick={() =>
+                onOpenPendingOrders ? onOpenPendingOrders() : onNavigate('quick-exit')
+              }
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-800 dark:text-red-400 hover:underline cursor-pointer"
+            >
+              Registrar encomenda ou ver histórico completo
+              <ArrowUpRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        ) : (
+          <div className="divide-y divide-stone-100 dark:divide-stone-800 border-t border-stone-100 dark:border-stone-800">
+            {displayedOrders.slice(0, 6).map((order) => {
+              const isActive = order.status === 'pending' || order.status === 'reserved';
+              const isOverdue = isActive && Boolean(order.deliveryDate) && order.deliveryDate < todayIso;
+              const isToday = isActive && order.deliveryDate === todayIso;
+              const statusColorClass =
+                order.status === 'completed'
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : order.status === 'cancelled'
+                  ? 'text-stone-400 dark:text-stone-500'
+                  : order.status === 'reserved'
+                  ? 'text-amber-700 dark:text-amber-400'
+                  : 'text-red-700 dark:text-red-400';
+
+              return (
+                <div
+                  key={order.id}
+                  className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 text-xs"
+                >
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-stone-500 dark:text-stone-400">
+                      <span className="font-mono-tabular font-semibold text-stone-700 dark:text-stone-200">
+                        {order.orderCode}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span>
+                        {order.source === 'storefront' ? 'Vitrine Pública' : 'Encomenda'}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className={`font-semibold ${statusColorClass}`}>
+                        {ORDER_STATUS_TEXT[order.status]}
+                      </span>
+                      {isOverdue && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-semibold text-red-700 dark:text-red-400">
+                            Entrega em atraso
+                          </span>
+                        </>
+                      )}
+                      {isToday && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-semibold text-amber-700 dark:text-amber-400">
+                            Entrega hoje
+                          </span>
+                        </>
+                      )}
+                    </div>
+
+                    <p className="font-semibold text-stone-900 dark:text-stone-100 break-words leading-snug">
+                      {order.customerName}
+                      {order.customerPhone ? ` (${order.customerPhone})` : ''}
+                    </p>
+
+                    <p className="text-stone-600 dark:text-stone-300 break-words leading-snug">
+                      {order.itemsSummary ||
+                        order.items
+                          .map((i) => `${formatKg(i.quantityKg)} ${i.productName}`)
+                          .join(' · ')}
+                    </p>
+                  </div>
+
+                  <div className="flex sm:flex-col items-baseline sm:items-end justify-between gap-2 shrink-0">
+                    <div className="sm:text-right">
+                      <p className="font-mono-tabular text-sm font-bold text-stone-900 dark:text-stone-100">
+                        {formatBRL(order.estimatedTotal)}
+                      </p>
+                      <p className="font-mono-tabular text-[11px] text-stone-500 dark:text-stone-400">
+                        {formatKg(order.totalPackages)} · {PAYMENT_METHOD_LABELS[order.paymentMethod]}
+                      </p>
+                    </div>
+
+                    {order.deliveryDate && (
+                      <span className="inline-flex items-center gap-1 font-mono-tabular text-[11px] text-stone-500 dark:text-stone-400">
+                        <Calendar className="w-3 h-3 shrink-0" />
+                        {formatDateBr(order.deliveryDate)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+
+            {displayedOrders.length > 6 && (
+              <div className="pt-3 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenPendingOrders ? onOpenPendingOrders() : onNavigate('quick-exit')
+                  }
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-red-800 dark:text-red-400 hover:underline cursor-pointer"
+                >
+                  Ver todos os {displayedOrders.length} registros em Pedidos &amp; Encomendas
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Recharts Period Revenue & Noble Cuts Exits */}
+      <section className="bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-xl p-4 sm:p-6 min-w-0">
+        <NobleCutsPeriodRecharts
+          sales={sales}
+          products={products}
+          selectedMonth={selectedMonth}
+          onNavigateToSales={() => onNavigate('quick-exit')}
+        />
+      </section>
 
       {/* Dynamic Charts Row */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6">
@@ -405,7 +834,7 @@ export function FinancialDashboardView({
               {movements.slice(0, 6).map((m) => (
                 <div key={m.id} className="py-2.5 flex items-center justify-between gap-4 text-xs">
                   <div className="min-w-0">
-                    <p className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+                    <p className="font-semibold text-stone-900 dark:text-stone-100 break-words leading-snug">
                       {m.productName} · {m.reason}
                     </p>
                     <p className="text-stone-500 dark:text-stone-400">

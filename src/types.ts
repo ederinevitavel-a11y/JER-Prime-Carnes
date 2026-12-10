@@ -214,6 +214,44 @@ export interface CustomerFeedback {
   updatedAt?: Timestamp;
 }
 
+export type OrderSource = 'storefront' | 'custom_preorder';
+export type OrderStatus = 'pending' | 'reserved' | 'completed' | 'cancelled';
+
+export interface StoreOrderItem {
+  productId: string;
+  productName: string;
+  quantityKg: number;
+  unitPricePerKg: number;
+  unitCostPerKg?: number;
+  lineTotal: number;
+}
+
+export interface StoreOrder {
+  id: string;
+  storeId: string;
+  orderCode: string;
+  source: OrderSource;
+  status: OrderStatus;
+  customerId: string;
+  customerName: string;
+  customerPhone: string;
+  deliveryDate: string;
+  paymentMethod: PaymentMethod;
+  preferredPartner: string;
+  items: StoreOrderItem[];
+  itemsSummary: string;
+  totalPackages: number;
+  estimatedTotal: number;
+  notes: string;
+  createdByUid: string;
+  createdByName: string;
+  approvedByUid: string;
+  approvedByName: string;
+  saleOrderRef: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
 export type DashboardTab =
   | 'dashboard'
   | 'quick-exit'
@@ -229,6 +267,8 @@ export const BLUEPRINT_LIMITS = {
   DESCRIPTION_MAX: 500,
   NOTES_MAX: 240,
   CUSTOMER_NOTES_MAX: 300,
+  ORDER_NOTES_MAX: 300,
+  ORDER_SUMMARY_MAX: 300,
   FEEDBACK_MESSAGE_MAX: 500,
   REASON_MAX: 240,
   SKU_MAX: 32,

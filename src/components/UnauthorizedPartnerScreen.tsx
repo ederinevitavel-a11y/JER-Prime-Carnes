@@ -38,7 +38,7 @@ export function UnauthorizedPartnerScreen({
             containerClassName="h-10"
           />
           <div className="min-w-0">
-            <p className="font-display text-lg sm:text-xl font-bold text-stone-50 truncate">
+            <p className="font-display text-lg sm:text-xl font-bold text-stone-50 break-words">
               JER PRIME CARNES
             </p>
             <p className="text-xs text-stone-400">Verificação de Acesso dos Sócios</p>

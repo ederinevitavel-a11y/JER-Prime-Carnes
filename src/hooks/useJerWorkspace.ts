@@ -16,7 +16,6 @@ import {
   seedInitialProducts,
   syncDefaultPackagePricingIfOldSeed,
   syncUserSessionAndCheckPartner,
-  wipeTestRecordsIfNeeded,
   type ActivePartnerActor,
 } from '../services/firestoreService';
 import {
@@ -29,6 +28,7 @@ import {
   type Sale,
   type StockMovement,
   type StockNotification,
+  type StoreOrder,
 } from '../types';
 
 export function useJerWorkspace() {
@@ -50,6 +50,7 @@ export function useJerWorkspace() {
   const [notifications, setNotifications] = useState<StockNotification[]>([]);
   const [partners, setPartners] = useState<Partner[]>([]);
   const [feedbacks, setFeedbacks] = useState<CustomerFeedback[]>([]);
+  const [orders, setOrders] = useState<StoreOrder[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
   const priceSyncRanRef = useRef(false);
 
@@ -95,6 +96,7 @@ export function useJerWorkspace() {
         setNotifications([]);
         setPartners([]);
         setFeedbacks([]);
+        setOrders([]);
         return;
       }
 
@@ -122,10 +124,6 @@ export function useJerWorkspace() {
   useEffect(() => {
     if (!authReady || !user || !isPartner) {
       return;
-    }
-
-    if (actor) {
-      void wipeTestRecordsIfNeeded(actor);
     }
 
     setDataLoading(true);
@@ -277,6 +275,24 @@ export function useJerWorkspace() {
       (err) => handleFirestoreError(err, OperationType.LIST, 'customerFeedbacks')
     );
 
+    const unsubOrders = onSnapshot(
+      query(
+        collection(db, 'storeOrders'),
+        where('storeId', '==', STORE_ID),
+        limit(200)
+      ),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({
+            ...(d.data() as StoreOrder),
+            id: d.id,
+          }))
+          .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
+        setOrders(list);
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'storeOrders')
+    );
+
     return () => {
       unsubProducts();
       unsubCustomers();
@@ -285,6 +301,7 @@ export function useJerWorkspace() {
       unsubNotifications();
       unsubPartners();
       unsubFeedbacks();
+      unsubOrders();
     };
   }, [authReady, user, isPartner]);
 
@@ -362,6 +379,7 @@ export function useJerWorkspace() {
     notifications,
     partners,
     feedbacks,
+    orders,
     dataLoading,
     signInWithGoogle,
     logout,
