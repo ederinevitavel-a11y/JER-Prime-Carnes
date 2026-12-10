@@ -883,7 +883,7 @@ export function PublicStorefrontLogin({
               <p className="font-mono-tabular text-xs font-semibold text-amber-500">03.</p>
               <h3 className="text-base font-semibold text-stone-100">Retirada ou entrega</h3>
               <p className="text-sm text-stone-400 leading-relaxed">
-                Confirmamos o lote refrigerado (0°C – 2°C) na hora e finalizamos pagamento via PIX, cartão ou dinheiro.
+                Confirmamos o lote refrigerado (0°C – 2°C) na hora e finalizamos pagamento via PIX ou dinheiro.
               </p>
             </div>
           </div>

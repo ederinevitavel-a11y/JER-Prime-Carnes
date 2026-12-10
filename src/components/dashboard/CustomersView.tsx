@@ -26,8 +26,8 @@ import {
   formatBRL,
   formatPackages,
   formatPercent,
+  getPaymentMethodLabel,
   normalizePartnerDisplayName,
-  PAYMENT_METHOD_LABELS,
 } from '../../constants/catalogDefaults';
 import {
   deleteCustomerFeedback,
@@ -1795,7 +1795,7 @@ export function CustomersView({
                         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-stone-400">
                           <span className="font-mono-tabular">
                             {sale.saleDate} · {sale.orderRef} ·{' '}
-                            {PAYMENT_METHOD_LABELS[sale.paymentMethod]}
+                            {getPaymentMethodLabel(sale.paymentMethod)}
                           </span>
                           <span>Atendido por {sale.performedByName}</span>
                         </div>

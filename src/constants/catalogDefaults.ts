@@ -99,11 +99,25 @@ export const INITIAL_PRODUCT_TEMPLATES = [
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   PIX: 'PIX',
+  Dinheiro: 'Dinheiro',
+};
+
+const LEGACY_PAYMENT_LABELS: Record<string, string> = {
+  PIX: 'PIX',
+  Dinheiro: 'Dinheiro',
   'Cartao Credito': 'Cartão de Crédito',
   'Cartao Debito': 'Cartão de Débito',
-  Dinheiro: 'Dinheiro',
   Faturado: 'Faturado / Prazo',
 };
+
+export function getPaymentMethodLabel(method?: string | null): string {
+  if (!method) return 'PIX';
+  return LEGACY_PAYMENT_LABELS[method] || method;
+}
+
+export function normalizeActivePaymentMethod(method?: string | null): PaymentMethod {
+  return method === 'Dinheiro' ? 'Dinheiro' : 'PIX';
+}
 
 export const CUSTOMER_SEGMENT_LABELS: Record<CustomerSegment, string> = {
   'Cliente Final': 'Cliente Final',

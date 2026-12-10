@@ -15,7 +15,7 @@ import {
   formatKg,
   formatPercent,
   getMonthLabel,
-  PAYMENT_METHOD_LABELS,
+  getPaymentMethodLabel,
 } from '../../constants/catalogDefaults';
 import type {
   DashboardTab,
@@ -703,7 +703,7 @@ export function FinancialDashboardView({
                         {formatBRL(order.estimatedTotal)}
                       </p>
                       <p className="font-mono-tabular text-[11px] text-stone-500 dark:text-stone-400">
-                        {formatKg(order.totalPackages)} · {PAYMENT_METHOD_LABELS[order.paymentMethod]}
+                        {formatKg(order.totalPackages)} · {getPaymentMethodLabel(order.paymentMethod)}
                       </p>
                     </div>
 

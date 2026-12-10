@@ -365,7 +365,7 @@
         },
         "paymentMethod": {
           "type": "string",
-          "enum": ["PIX", "Cartao Credito", "Cartao Debito", "Dinheiro", "Faturado"]
+          "enum": ["PIX", "Dinheiro"]
         },
         "quantityKg": {
           "type": "number"
@@ -680,7 +680,7 @@
         },
         "paymentMethod": {
           "type": "string",
-          "enum": ["PIX", "Cartao Credito", "Cartao Debito", "Dinheiro", "Faturado"]
+          "enum": ["PIX", "Dinheiro"]
         },
         "preferredPartner": {
           "type": "string",

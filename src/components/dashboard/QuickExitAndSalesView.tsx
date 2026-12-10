@@ -11,6 +11,7 @@ import {
 import {
   formatBRL,
   formatKg,
+  getPaymentMethodLabel,
   PAYMENT_METHOD_LABELS,
   resolveFallbackImage,
 } from '../../constants/catalogDefaults';
@@ -681,7 +682,7 @@ export function QuickExitAndSalesView({
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-100 dark:border-stone-800/70 text-[11px] text-stone-500 dark:text-stone-400">
                     <span className="break-words">
-                      {sale.customerName} · {PAYMENT_METHOD_LABELS[sale.paymentMethod]}
+                      {sale.customerName} · {getPaymentMethodLabel(sale.paymentMethod)}
                     </span>
                     <span className="font-mono-tabular text-stone-700 dark:text-stone-300 shrink-0">
                       {formatKg(sale.quantityKg)} · Por {sale.performedByName}
@@ -725,7 +726,7 @@ export function QuickExitAndSalesView({
                       <td className="py-3 px-4 text-stone-600 dark:text-stone-300">
                         <p>{sale.customerName}</p>
                         <p className="text-[11px] text-stone-400">
-                          {PAYMENT_METHOD_LABELS[sale.paymentMethod]}
+                          {getPaymentMethodLabel(sale.paymentMethod)}
                         </p>
                       </td>
                       <td className="py-3 px-4 text-stone-600 dark:text-stone-300">

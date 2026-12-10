@@ -5,7 +5,7 @@ import {
   formatKg,
   formatPercent,
   getMonthLabel,
-  PAYMENT_METHOD_LABELS,
+  getPaymentMethodLabel,
 } from '../constants/catalogDefaults';
 import type { Product, Sale } from '../types';
 
@@ -356,7 +356,7 @@ export function exportMonthlyReportPdf({
       { label: string; count: number; kg: number; revenue: number }
     >();
     for (const s of monthSales) {
-      const label = PAYMENT_METHOD_LABELS[s.paymentMethod] || s.paymentMethod;
+      const label = getPaymentMethodLabel(s.paymentMethod);
       const prev = paymentMap.get(s.paymentMethod) || {
         label,
         count: 0,
@@ -472,7 +472,7 @@ export function exportMonthlyReportPdf({
             pdfText(s.customerName || 'Consumidor Avulso'),
             pdfText(s.productName),
             s.saleType === 'quick_exit' ? 'Saída Rápida' : 'Venda',
-            pdfText(PAYMENT_METHOD_LABELS[s.paymentMethod] || s.paymentMethod),
+            pdfText(getPaymentMethodLabel(s.paymentMethod)),
             pdfText(formatKg(s.quantityKg)),
             pdfText(formatBRL(s.totalRevenue)),
             pdfText(formatBRL(s.profit)),

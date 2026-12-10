@@ -38,7 +38,7 @@ export function isBootstrapAdminEmail(email?: string | null): boolean {
 
 export type PartnerRole = 'admin' | 'partner';
 export type CustomerSegment = 'Cliente Final' | 'Churrascaria' | 'Restaurante' | 'Emporio';
-export type PaymentMethod = 'PIX' | 'Cartao Credito' | 'Cartao Debito' | 'Dinheiro' | 'Faturado';
+export type PaymentMethod = 'PIX' | 'Dinheiro';
 export type SaleType = 'standard_sale' | 'quick_exit';
 export type MovementType = 'entry' | 'sale' | 'quick_exit' | 'adjustment' | 'loss';
 export type NotificationSeverity = 'warning' | 'critical';

@@ -15,6 +15,8 @@ import {
 import {
   formatBRL,
   formatKg,
+  getPaymentMethodLabel,
+  normalizeActivePaymentMethod,
   PAYMENT_METHOD_LABELS,
   sanitizeId,
 } from '../../constants/catalogDefaults';
@@ -294,7 +296,9 @@ export function OrdersAndPreOrdersPanel({
         products,
         customers,
         openNotifications,
-        paymentMethodOverride: paymentOverrides[order.id] || order.paymentMethod,
+        paymentMethodOverride: normalizeActivePaymentMethod(
+          paymentOverrides[order.id] || order.paymentMethod
+        ),
         actor,
       });
       if (result.triggeredAlerts.length > 0) {
@@ -535,7 +539,7 @@ export function OrdersAndPreOrdersPanel({
                       {formatBRL(order.estimatedTotal)}
                     </p>
                     <p className="font-mono-tabular text-xs text-stone-500 dark:text-stone-400">
-                      {formatKg(order.totalPackages)} · {PAYMENT_METHOD_LABELS[effectivePayment]}
+                      {formatKg(order.totalPackages)} · {getPaymentMethodLabel(effectivePayment)}
                     </p>
                   </div>
                 </div>
@@ -605,7 +609,7 @@ export function OrdersAndPreOrdersPanel({
                       </label>
                       <select
                         id={`pay-${order.id}`}
-                        value={effectivePayment}
+                        value={normalizeActivePaymentMethod(effectivePayment)}
                         onChange={(e) =>
                           setPaymentOverrides((prev) => ({
                             ...prev,
