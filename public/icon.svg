@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="JER PRIME CARNES">
+  <rect width="512" height="512" rx="112" fill="#0D0C0B" />
+  <rect x="24" y="24" width="464" height="464" rx="92" fill="none" stroke="#991B1B" stroke-width="10" />
+  <circle cx="256" cy="256" r="184" fill="#151311" stroke="#D97706" stroke-width="4" stroke-opacity="0.7" />
+  <text
+    x="256"
+    y="252"
+    text-anchor="middle"
+    fill="#FAF9F7"
+    font-family="Georgia, 'Times New Roman', serif"
+    font-size="112"
+    font-weight="700"
+    letter-spacing="4"
+  >
+    JER
+  </text>
+  <text
+    x="256"
+    y="328"
+    text-anchor="middle"
+    fill="#F59E0B"
+    font-family="sans-serif"
+    font-size="44"
+    font-weight="700"
+    letter-spacing="10"
+  >
+    PRIME
+  </text>
+</svg>

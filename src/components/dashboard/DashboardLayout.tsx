@@ -12,6 +12,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { BRAND_LOGO_URL } from '../../constants/catalogDefaults';
+import { useOrderPushAlerts } from '../../hooks/useOrderPushAlerts';
 import type { ActivePartnerActor } from '../../services/firestoreService';
 import type {
   Customer,
@@ -24,6 +25,7 @@ import type {
   StockNotification,
   StoreOrder,
 } from '../../types';
+import { PWAInstallButton } from '../PWAInstallButton';
 import { ResilientImage } from '../ResilientImage';
 import { AuditAndPartnersView } from './AuditAndPartnersView';
 import { CustomersView } from './CustomersView';
@@ -108,6 +110,8 @@ export function DashboardLayout({
     (o) => o.status === 'pending' || o.status === 'reserved'
   ).length;
   const activeNav = NAV_ITEMS.find((n) => n.id === activeTab);
+  const { alertsEnabled, permission, notificationsSupported, toggleAlerts } =
+    useOrderPushAlerts(orders, dataLoading);
 
   const handleSelectTab = (tab: DashboardTab) => {
     setSalesSubTabRequest(undefined);
@@ -166,11 +170,12 @@ export function DashboardLayout({
           })}
         </nav>
 
-        <div className="p-4 border-t border-stone-800/80 space-y-3">
+        <div className="p-4 border-t border-stone-800/80 space-y-2.5">
           <div className="text-xs">
             <p className="font-semibold text-stone-100 truncate">{actor.name}</p>
             <p className="text-[11px] text-stone-400 truncate">{actor.email}</p>
           </div>
+          <PWAInstallButton variant="sidebar" />
           <button
             type="button"
             onClick={onLogout}
@@ -207,6 +212,8 @@ export function DashboardLayout({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            <PWAInstallButton variant="header" />
+
             <button
               type="button"
               onClick={() => setDarkMode((prev) => !prev)}
@@ -383,6 +390,12 @@ export function DashboardLayout({
         notifications={notifications}
         actor={actor}
         onGoToInventory={handleSelectTab}
+        orderAlerts={{
+          enabled: alertsEnabled,
+          permission,
+          supported: notificationsSupported,
+          onToggle: toggleAlerts,
+        }}
       />
     </div>
   );

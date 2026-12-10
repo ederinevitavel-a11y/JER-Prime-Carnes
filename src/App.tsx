@@ -1,6 +1,7 @@
 import { motion, useReducedMotion } from 'motion/react';
 import { DashboardLayout } from './components/dashboard/DashboardLayout';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { PublicStorefrontLogin } from './components/PublicStorefrontLogin';
 import { ResilientImage } from './components/ResilientImage';
 import { UnauthorizedPartnerScreen } from './components/UnauthorizedPartnerScreen';
@@ -150,6 +151,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <JerPrimeApp />
+      <OfflineIndicator />
     </ErrorBoundary>
   );
 }

@@ -33,6 +33,7 @@ import {
   submitPublicStorefrontOrder,
 } from '../services/firestoreService';
 import type { PaymentMethod, PublicCatalogItem } from '../types';
+import { PWAInstallButton } from './PWAInstallButton';
 import { ResilientImage } from './ResilientImage';
 
 interface PublicStorefrontLoginProps {
@@ -939,6 +940,8 @@ export function PublicStorefrontLogin({
               </svg>
               {isSigningIn ? 'Autenticando...' : 'Entrar com Conta Google'}
             </button>
+
+            <PWAInstallButton variant="storefront" />
           </div>
         </div>
       </section>

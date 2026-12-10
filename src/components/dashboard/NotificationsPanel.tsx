@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, Bell, Check, PackagePlus, X } from 'lucide-react';
+import { AlertTriangle, Bell, BellRing, Check, PackagePlus, Volume2, X } from 'lucide-react';
 import { formatKg } from '../../constants/catalogDefaults';
 import {
   acknowledgeNotification,
@@ -13,6 +13,12 @@ interface NotificationsPanelProps {
   notifications: StockNotification[];
   actor: ActivePartnerActor;
   onGoToInventory: (tab: DashboardTab) => void;
+  orderAlerts?: {
+    enabled: boolean;
+    permission: NotificationPermission;
+    supported: boolean;
+    onToggle: () => Promise<void>;
+  };
 }
 
 export function NotificationsPanel({
@@ -21,6 +27,7 @@ export function NotificationsPanel({
   notifications,
   actor,
   onGoToInventory,
+  orderAlerts,
 }: NotificationsPanelProps) {
   const [acknowledgingId, setAcknowledgingId] = useState<string | null>(null);
   const [ackError, setAckError] = useState<string | null>(null);
@@ -75,6 +82,50 @@ export function NotificationsPanel({
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3">
+          {orderAlerts && (
+            <div className="p-3.5 rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/80 dark:bg-stone-950/60 space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  {orderAlerts.enabled ? (
+                    <BellRing className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
+                  ) : (
+                    <Volume2 className="w-4 h-4 text-stone-500 dark:text-stone-400 shrink-0 mt-0.5" />
+                  )}
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-stone-900 dark:text-stone-100 break-words">
+                      Avisos de Novas Encomendas
+                    </p>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-snug mt-0.5 break-words">
+                      {orderAlerts.enabled
+                        ? 'Ativado: toca um aviso e notifica na tela quando chegar um novo pedido da vitrine ou encomenda.'
+                        : 'Ative para receber notificação na tela e som quando chegar uma encomenda com o app aberto.'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {orderAlerts.enabled && orderAlerts.supported && orderAlerts.permission === 'denied' && (
+                <p className="text-[11px] text-amber-800 dark:text-amber-300">
+                  As notificações estão bloqueadas no navegador. O aviso sonoro continua funcionando; para ver na tela, libere as notificações nas configurações do navegador.
+                </p>
+              )}
+
+              <button
+                type="button"
+                onClick={() => void orderAlerts.onToggle()}
+                className={`w-full min-h-[40px] px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  orderAlerts.enabled
+                    ? 'border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800'
+                    : 'bg-red-800 hover:bg-red-700 text-stone-50'
+                }`}
+              >
+                {orderAlerts.enabled
+                  ? 'Desativar Avisos no Dispositivo'
+                  : 'Ativar Avisos de Encomendas'}
+              </button>
+            </div>
+          )}
+
           {ackError && (
             <div className="rounded-lg border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/30 px-3 py-2 text-xs text-red-700 dark:text-red-300">
               {ackError}
