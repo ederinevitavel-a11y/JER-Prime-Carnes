@@ -71,7 +71,7 @@ function buildWhatsAppUrl(waNumber: string, text: string): string {
   return `https://wa.me/${waNumber}?text=${encodeURIComponent(text)}`;
 }
 
-type HeritageCutKey = 'contrafile' | 'picanha';
+type HeritageCutKey = 'contrafile' | 'picanha' | 'vazio';
 
 interface CutHeritageInfo {
   id: HeritageCutKey;
@@ -92,7 +92,7 @@ const CUT_HERITAGE_DATA: Record<HeritageCutKey, CutHeritageInfo> = {
     tabLabel: 'Contrafilé 1953',
     brandLine: 'Linha 1953 Friboi · Origem Clássica',
     title: 'Contrafilé 1953 (Bife de Chorizo)',
-    regionBadge: 'Lombo Dorsal · Parte Traseira',
+    regionBadge: 'Lombo Dorsal',
     history:
       'Criada pela Friboi em homenagem ao ano de 1953 — marco da fundação do grupo em Anápolis (GO) — a linha 1953 resgata a excelência da pecuária clássica. Os lotes reúnem novilhos precoces com cruzamento europeu (como Angus e Hereford) e maturação controlada para entregar maciez e sabor constante.',
     anatomy:
@@ -120,11 +120,30 @@ const CUT_HERITAGE_DATA: Record<HeritageCutKey, CutHeritageInfo> = {
       { label: 'Exclusividade', value: 'Apenas 2 peças por boi (até a 3ª veia)' },
     ],
   },
+  vazio: {
+    id: 'vazio',
+    catalogMatchId: 'bife_do_vazio',
+    tabLabel: 'Bife do Vazio 1953',
+    brandLine: 'Linha 1953 Friboi · Corte do Flanco',
+    title: 'Bife do Vazio 1953',
+    regionBadge: 'Região Abdominal · Flanco',
+    history:
+      'Clássico absoluto da parrilla gaúcha, uruguaia e argentina (onde é conhecido como Vacío), o Bife do Vazio integra a linha 1953 Friboi com seleção de novilhos de cruzamento europeu (como Angus). Sua maturação controlada valoriza a suculência e o sabor intenso característico dos cortes abdominais.',
+    anatomy:
+      'Extraído da região abdominal inferior e traseira do bovino (flanco / parede abdominal), logo abaixo do filé mignon e da alcatra, entre a costela e a perna traseira. Por formar uma peça plana com fibras longas, camada fina de membrana externa e gordura entremeada, entrega maciez marcante e crosta dourada quando assado inteiro ou em bifes largos na brasa.',
+    specs: [
+      { label: 'Posição no boi', value: 'Região abdominal traseira (flanco)' },
+      { label: 'Padrão da linha', value: 'Linha 1953 · Angus Certificado' },
+      { label: 'Fibras & preparo', value: 'Fibras longas · Grelha, brasa ou frigideira' },
+    ],
+  },
 };
 
 function resolveHeritageKey(itemId: string, itemName: string): HeritageCutKey {
   const normalized = `${itemId} ${itemName}`.toLowerCase();
-  return normalized.includes('picanha') ? 'picanha' : 'contrafile';
+  if (normalized.includes('picanha')) return 'picanha';
+  if (normalized.includes('vazio') || normalized.includes('frald')) return 'vazio';
+  return 'contrafile';
 }
 
 export function PublicStorefrontLogin({
@@ -367,11 +386,19 @@ export function PublicStorefrontLogin({
       ? 'grid-cols-1 md:grid-cols-2'
       : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3';
 
+  const heroCutsHighlight = useMemo(() => {
+    if (catalog.length === 0) return 'Picanha Black, Contrafilé 1953 & Vazio';
+    const names = catalog.map((c) => c.name);
+    if (names.length === 1) return names[0];
+    if (names.length === 2) return `${names[0]} & ${names[1]}`;
+    return `${names.slice(0, -1).join(', ')} & ${names[names.length - 1]}`;
+  }, [catalog]);
+
   return (
-    <div className="min-h-screen bg-[#0D0C0B] text-stone-100 flex flex-col overflow-x-clip">
+    <div className="min-h-screen bg-[#0A0908] text-stone-100 flex flex-col overflow-x-clip">
       {/* Top Bar Contract: 3 zones */}
-      <header className="sticky top-0 z-30 bg-[#0D0C0B]/95 backdrop-blur-md border-b border-stone-800/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5 sm:py-3.5 flex items-center justify-between gap-3 sm:gap-8">
+      <header className="lg:sticky top-0 z-30 bg-[#0A0908]/92 backdrop-blur-md border-b border-stone-800/70">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 sm:py-3.5 flex items-center justify-between gap-3 xl:gap-6">
           <a
             href="#vitrine"
             className="flex items-center gap-2.5 sm:gap-3 min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-700 rounded-md"
@@ -382,37 +409,41 @@ export function PublicStorefrontLogin({
               isLogo
               eager
               className="h-8 sm:h-9 w-8 sm:w-9 object-cover rounded-full shrink-0"
-              containerClassName="h-8 sm:h-9 w-8 sm:w-9 rounded-full overflow-hidden shrink-0"
+              containerClassName="h-8 sm:h-9 w-8 sm:w-9 rounded-full overflow-hidden shrink-0 ring-1 ring-amber-500/30"
             />
-            <span className="font-display text-sm min-[380px]:text-base sm:text-xl font-bold tracking-wide text-stone-50 whitespace-nowrap">
+            <span className="font-display text-base min-[380px]:text-lg sm:text-xl font-bold tracking-[0.06em] text-stone-50 whitespace-nowrap truncate">
               JER PRIME CARNES
             </span>
           </a>
 
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-stone-300">
+          <nav className="hidden lg:flex items-center gap-2 xl:gap-3">
             <a
               href="#vitrine"
-              className="hover:text-stone-50 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-2 px-3 xl:px-4 py-2 rounded-lg bg-[#141210]/85 border border-stone-700/80 hover:border-amber-500/60 hover:bg-[#1A1714] text-stone-100 text-xs font-medium transition-all duration-200 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
             >
-              Vitrine
+              <Home className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              <span>Vitrine</span>
             </a>
             <a
               href="#cortes"
-              className="hover:text-stone-50 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-2 px-3 xl:px-4 py-2 rounded-lg bg-[#141210]/85 border border-stone-700/80 hover:border-amber-500/60 hover:bg-[#1A1714] text-stone-100 text-xs font-medium transition-all duration-200 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
             >
-              Cortes e Preços
+              <Flame className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              <span>Cortes e Preços</span>
             </a>
             <a
               href="#como-pedir"
-              className="hover:text-stone-50 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-2 px-3 xl:px-4 py-2 rounded-lg bg-[#141210]/85 border border-stone-700/80 hover:border-amber-500/60 hover:bg-[#1A1714] text-stone-100 text-xs font-medium transition-all duration-200 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
             >
-              Como Pedir
+              <ShoppingBag className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              <span>Como Pedir</span>
             </a>
             <a
               href="#acesso-socios"
-              className="hover:text-stone-50 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center justify-center gap-2 px-3 xl:px-4 py-2 rounded-lg bg-[#141210]/85 border border-stone-700/80 hover:border-amber-500/60 hover:bg-[#1A1714] text-stone-100 text-xs font-medium transition-all duration-200 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/70"
             >
-              Acesso Sócios
+              <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              <span>Acesso Sócios</span>
             </a>
           </nav>
 
@@ -424,7 +455,7 @@ export function PublicStorefrontLogin({
                 setFeedbackSubmitted(false);
                 setFeedbackModalOpen(true);
               }}
-              className="inline-flex items-center justify-center gap-2 px-4 sm:px-5 min-h-[44px] sm:min-h-0 sm:py-2.5 rounded-lg bg-red-800 hover:bg-red-700 text-stone-50 text-xs font-semibold tracking-wide transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+              className="inline-flex items-center justify-center gap-2 px-3.5 sm:px-5 min-h-[44px] sm:min-h-0 sm:py-2.5 rounded-lg bg-gradient-to-b from-red-800 to-red-900 hover:from-red-700 hover:to-red-800 ring-1 ring-inset ring-white/15 text-stone-50 text-xs font-semibold tracking-wide transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
             >
               <MessageSquare className="w-3.5 h-3.5 shrink-0" />
               <span>Feedback</span>
@@ -434,34 +465,43 @@ export function PublicStorefrontLogin({
       </header>
 
       {/* Directive Storefront Hero */}
-      <section id="vitrine" className="border-b border-stone-800/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-10 lg:py-14 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-stretch">
-          <div className="lg:col-span-6 min-w-0 flex flex-col justify-between space-y-6 py-1">
-            <div className="space-y-3.5 sm:space-y-4">
-              <p className="text-xs font-medium tracking-widest text-amber-500/90 uppercase">
-                Boutique de Carnes Nobres
-              </p>
-              <h1 className="font-display text-3xl sm:text-5xl font-semibold tracking-tight text-stone-50 leading-[1.08] [text-wrap:balance]">
-                Cortes nobres selecionados, prontos para o seu pedido.
+      <section
+        id="vitrine"
+        className="relative border-b border-stone-800/70 bg-[radial-gradient(ellipse_75%_55%_at_80%_15%,rgba(153,27,27,0.16),transparent_65%),radial-gradient(ellipse_55%_45%_at_12%_85%,rgba(217,119,6,0.06),transparent_60%)]"
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-12 lg:py-16 grid grid-cols-1 lg:grid-cols-12 gap-7 sm:gap-9 lg:gap-12 items-stretch">
+          <div className="lg:col-span-6 min-w-0 flex flex-col justify-between space-y-6 sm:space-y-7 py-1">
+            <div className="space-y-4">
+              <div className="flex items-center gap-3">
+                <span className="h-px w-7 bg-amber-500/75 shrink-0" aria-hidden="true" />
+                <p className="text-[11px] sm:text-xs font-medium tracking-[0.18em] text-amber-400/90 uppercase">
+                  Boutique de Carnes Nobres
+                </p>
+              </div>
+              <h1 className="font-display text-[clamp(2.05rem,4.2vw,3.35rem)] font-semibold tracking-tight text-stone-50 leading-[1.06] [text-wrap:balance]">
+                Cortes nobres selecionados,{' '}
+                <span className="italic font-medium text-amber-100/95">
+                  prontos para o seu pedido.
+                </span>
               </h1>
-              <p className="text-sm sm:text-base text-stone-300 leading-relaxed max-w-xl">
+              <p className="text-sm sm:text-base text-stone-300/95 leading-relaxed max-w-xl">
                 Escolha seus cortes abaixo, simule a quantidade ideal para o seu churrasco e envie o pedido pronto para nossa equipe.
               </p>
             </div>
 
-            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 sm:gap-4">
+            <div className="grid grid-cols-1 min-[420px]:grid-cols-2 sm:flex sm:flex-wrap items-stretch sm:items-center gap-3 sm:gap-4">
               <button
                 type="button"
                 onClick={() => setHeritageModalOpen(true)}
-                className="inline-flex items-center justify-center gap-2.5 px-6 min-h-[44px] py-3 rounded-lg bg-red-800 hover:bg-red-700 text-stone-50 text-sm font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 px-5 min-h-[44px] py-2.5 rounded-lg bg-gradient-to-b from-red-800 to-red-900 hover:from-red-700 hover:to-red-800 ring-1 ring-inset ring-white/15 shadow-[0_10px_28px_-10px_rgba(153,27,27,0.75)] text-stone-50 text-sm font-semibold transition-all duration-200 whitespace-nowrap cursor-pointer"
               >
                 <BookOpen className="w-4 h-4 shrink-0" />
-                Cortes
+                Cortes no Boi
               </button>
               <button
                 type="button"
                 onClick={() => setTipsModalOpen(true)}
-                className="inline-flex items-center justify-center gap-2 px-6 min-h-[44px] py-3 rounded-lg border border-stone-700 hover:border-amber-500/70 text-stone-100 text-sm font-medium transition-colors whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center justify-center gap-2 px-5 min-h-[44px] py-2.5 rounded-lg bg-[#141210]/80 border border-stone-700/80 hover:border-amber-500/60 hover:bg-[#1A1714] text-stone-100 text-sm font-medium transition-all duration-200 whitespace-nowrap cursor-pointer"
               >
                 <Flame className="w-4 h-4 text-amber-500 shrink-0" />
                 Dicas de Churrasco
@@ -469,27 +509,33 @@ export function PublicStorefrontLogin({
             </div>
 
             {/* Direct Price & Quality Snapshot */}
-            <div className="pt-5 border-t border-stone-800/80 grid grid-cols-2 sm:grid-cols-3 gap-4 sm:gap-6">
-              {catalog.slice(0, 2).map((item) => (
+            <div
+              className={`rounded-xl bg-[#13110F]/90 border border-stone-800/80 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)] p-4 sm:px-5 sm:py-4 grid gap-4 ${
+                catalog.length >= 3
+                  ? 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4'
+                  : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3'
+              }`}
+            >
+              {catalog.slice(0, 3).map((item) => (
                 <div key={item.id} className="min-w-0">
-                  <p className="text-[11px] sm:text-xs text-stone-400 break-words leading-snug">{item.name}</p>
+                  <p className="text-[11px] sm:text-xs text-stone-400 truncate">{item.name}</p>
                   {isCatalogPriceHidden(item) ? (
-                    <p className="text-sm sm:text-base font-semibold text-amber-400 mt-0.5">
+                    <p className="text-sm sm:text-base font-semibold text-amber-400 mt-1 whitespace-nowrap">
                       Sob consulta
                     </p>
                   ) : (
-                    <p className="font-mono-tabular text-base sm:text-lg font-semibold text-stone-50 mt-0.5 break-words">
-                      {formatBRL(item.pricePerKg)}
-                      <span className="text-[11px] font-normal text-stone-400">
+                    <p className="font-mono-tabular text-sm sm:text-[15px] font-semibold text-stone-50 mt-1 flex flex-wrap items-baseline gap-x-0.5 leading-snug">
+                      <span className="whitespace-nowrap">{formatBRL(item.pricePerKg)}</span>
+                      <span className="text-[11px] font-normal text-stone-400 whitespace-nowrap">
                         /{item.unitLabel || 'pacote'}
                       </span>
                     </p>
                   )}
                 </div>
               ))}
-              <div className="col-span-2 sm:col-span-1 min-w-0">
+              <div className="min-w-0">
                 <p className="text-[11px] sm:text-xs text-stone-400">Conservação</p>
-                <p className="font-mono-tabular text-base sm:text-lg font-semibold text-stone-50 mt-0.5">
+                <p className="font-mono-tabular text-sm sm:text-[15px] font-semibold text-stone-50 mt-1 whitespace-nowrap">
                   0°C – 2°C
                 </p>
               </div>
@@ -497,30 +543,26 @@ export function PublicStorefrontLogin({
           </div>
 
           <div className="lg:col-span-6 min-w-0">
-            <div className="relative h-64 sm:h-80 lg:h-full min-h-[250px] sm:min-h-[340px] rounded-2xl overflow-hidden border border-stone-800 bg-stone-900">
+            <div className="group relative h-64 sm:h-80 lg:h-full min-h-[250px] sm:min-h-[360px] rounded-2xl overflow-hidden border border-stone-800/90 ring-1 ring-inset ring-white/10 bg-stone-950 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.85)]">
               <ResilientImage
                 src={HERO_BANNER_IMAGE}
                 alt="Cortes nobres JER PRIME CARNES em bloco de basalto"
                 eager
-                className="w-full h-full object-cover"
+                className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-[1.03]"
                 containerClassName="w-full h-full"
                 fallbackTitle="JER PRIME CARNES"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent pointer-events-none" />
-              <div className="absolute bottom-0 inset-x-0 p-4 sm:p-6 flex flex-col sm:flex-row sm:items-end justify-between gap-2 sm:gap-4">
-                <div>
-                  <p className="text-xs text-amber-400 font-medium">Destaques em Estoque</p>
-                  <p className="font-display text-xl sm:text-2xl font-semibold text-stone-50 mt-0.5">
-                    Picanha Black & Contrafilé 1953
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0A0908]/95 via-[#0A0908]/30 to-black/15 pointer-events-none" />
+              <div className="absolute bottom-0 inset-x-0 p-5 sm:p-7">
+                <div className="flex items-center gap-2.5 mb-1.5">
+                  <span className="h-px w-5 bg-amber-400/80 shrink-0" aria-hidden="true" />
+                  <p className="text-[11px] sm:text-xs text-amber-400 font-medium tracking-wider uppercase">
+                    Destaques da Vitrine
                   </p>
                 </div>
-                <a
-                  href="#cortes"
-                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-100 hover:text-amber-400 transition-colors whitespace-nowrap"
-                >
-                  Escolher cortes
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </a>
+                <p className="font-display text-xl sm:text-3xl font-semibold text-stone-50 leading-tight [text-wrap:balance]">
+                  {heroCutsHighlight}
+                </p>
               </div>
             </div>
           </div>
@@ -530,30 +572,23 @@ export function PublicStorefrontLogin({
       {/* Featured Catalog Vitrine with Direct Selection */}
       <section
         id="cortes"
-        className="max-w-7xl mx-auto w-full px-4 sm:px-6 py-10 sm:py-14 space-y-8"
+        className="max-w-7xl mx-auto w-full px-4 sm:px-6 py-12 sm:py-16 space-y-8 sm:space-y-10"
       >
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-stone-800 pb-5">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-stone-800/80 pb-6">
           <div>
-            <p className="text-xs font-medium tracking-widest text-amber-500/90 uppercase">
-              Catálogo Ativo · {catalogPricingSummary}
-            </p>
-            <h2 className="font-display text-2xl sm:text-4xl font-semibold text-stone-50 mt-1">
+            <div className="flex items-center gap-2.5">
+              <span className="h-px w-6 bg-amber-500/75 shrink-0" aria-hidden="true" />
+              <p className="text-[11px] sm:text-xs font-medium tracking-[0.16em] text-amber-400/90 uppercase">
+                Catálogo Ativo · {catalogPricingSummary}
+              </p>
+            </div>
+            <h2 className="font-display text-3xl sm:text-4xl font-semibold text-stone-50 mt-1.5 tracking-tight">
               Escolha seus Cortes
             </h2>
           </div>
-          <div className="flex flex-col sm:items-end gap-1.5">
-            <p className="text-xs sm:text-sm text-stone-400 max-w-md sm:text-right">
-              Adicione os cortes para montar seu resumo de pedido ou use o simulador de churrasco em cada item.
-            </p>
-            <button
-              type="button"
-              onClick={() => setHeritageModalOpen(true)}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-400 hover:text-amber-300 transition-colors self-start sm:self-end cursor-pointer"
-            >
-              <MapPin className="w-3.5 h-3.5" />
-              História e onde ficam os cortes no boi
-            </button>
-          </div>
+          <p className="text-xs sm:text-sm text-stone-400 max-w-md sm:text-right leading-relaxed">
+            Adicione os cortes para montar seu resumo de pedido ou use o simulador de churrasco em cada item.
+          </p>
         </div>
 
         <div className={`grid ${gridColsClass} gap-6 sm:gap-8`}>
@@ -563,52 +598,60 @@ export function PublicStorefrontLogin({
             return (
               <article
                 key={item.id}
-                className="group min-w-0 bg-[#151311] border border-stone-800/90 rounded-2xl overflow-hidden flex flex-col transition-transform duration-200 hover:-translate-y-0.5"
+                className="group min-w-0 bg-[#141210] border border-stone-800/85 hover:border-amber-500/35 rounded-2xl overflow-hidden flex flex-col shadow-[inset_0_1px_0_0_rgba(255,255,255,0.04)] hover:shadow-[0_22px_50px_-18px_rgba(0,0,0,0.85)] transition-all duration-200 hover:-translate-y-0.5"
               >
-                <div className="aspect-[16/10] sm:aspect-[4/3] w-full bg-stone-900 overflow-hidden relative">
+                <div className="aspect-[16/10] sm:aspect-[4/3] w-full bg-[#1C1916] overflow-hidden relative">
                   <ResilientImage
                     src={item.imageUrl}
                     fallbackSrc={
                       item.fallbackImageUrl || resolveFallbackImage(item.id, item.imageUrl)
                     }
                     alt={item.name}
-                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
                     containerClassName="w-full h-full"
                     fallbackTitle={item.name}
                   />
+                  <div
+                    className="absolute inset-0 bg-gradient-to-t from-[#141210] via-transparent to-black/15 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <div
+                    className="absolute inset-0 shadow-[inset_0_0_28px_rgba(10,9,8,0.28)] pointer-events-none"
+                    aria-hidden="true"
+                  />
                 </div>
 
-                <div className="p-5 sm:p-6 flex-1 flex flex-col justify-between space-y-5">
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-stone-400">
+                <div className="p-5 sm:p-6 pt-3 sm:pt-4 flex-1 flex flex-col justify-between space-y-5">
+                  <div className="flex-1 flex flex-col space-y-3">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] sm:text-xs text-stone-400">
                       <span>{item.origin}</span>
                       <span aria-hidden="true">·</span>
                       <span>{item.marblingGrade}</span>
                       <span aria-hidden="true">·</span>
-                      <span className={item.inStock ? 'text-emerald-400' : 'text-amber-400'}>
+                      <span className={item.inStock ? 'text-emerald-400 font-medium' : 'text-amber-400 font-medium'}>
                         {item.inStock ? 'Pronta entrega' : 'Sob consulta'}
                       </span>
                     </div>
 
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 pt-0.5">
-                      <h3 className="font-display text-2xl sm:text-3xl font-semibold text-stone-50 break-words">
+                    <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                      <h3 className="font-display text-2xl sm:text-[1.7rem] font-semibold text-stone-50 break-words leading-tight">
                         {item.name}
                       </h3>
                       {isCatalogPriceHidden(item) ? (
-                        <p className="text-sm sm:text-base font-semibold text-amber-400 shrink-0">
+                        <p className="text-sm sm:text-base font-semibold text-amber-400 shrink-0 whitespace-nowrap">
                           Sob consulta
                         </p>
                       ) : (
-                        <p className="font-mono-tabular text-lg sm:text-xl font-bold text-stone-50 shrink-0">
+                        <p className="font-mono-tabular text-lg sm:text-xl font-bold text-stone-50 shrink-0 whitespace-nowrap">
                           {formatBRL(item.pricePerKg)}
-                          <span className="text-xs font-normal text-stone-400">
+                          <span className="text-xs font-normal text-stone-400 whitespace-nowrap">
                             /{item.unitLabel || 'pacote'}
                           </span>
                         </p>
                       )}
                     </div>
 
-                    <p className="text-sm text-stone-300 leading-relaxed">
+                    <p className="text-sm text-stone-300/90 leading-relaxed flex-1">
                       {item.description}
                     </p>
 
@@ -618,18 +661,16 @@ export function PublicStorefrontLogin({
                         setActiveHeritageCut(resolveHeritageKey(item.id, item.name));
                         setHeritageModalOpen(true);
                       }}
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-400 hover:text-amber-300 transition-colors cursor-pointer pt-0.5"
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-400/95 hover:text-amber-300 underline-offset-4 hover:underline transition-colors cursor-pointer pt-1 self-start text-left"
                     >
                       <MapPin className="w-3.5 h-3.5 shrink-0" />
                       <span>
-                        {resolveHeritageKey(item.id, item.name) === 'picanha'
-                          ? 'Garupa · Topo da Alcatra — Ver história e local no boi'
-                          : 'Lombo Dorsal — Ver história e local no boi'}
+                        {CUT_HERITAGE_DATA[resolveHeritageKey(item.id, item.name)].regionBadge} — Ver história e local no boi
                       </span>
                     </button>
                   </div>
 
-                  <div className="pt-4 border-t border-stone-800/80 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-2.5 sm:gap-3">
+                  <div className="pt-4 border-t border-stone-800/75 flex flex-wrap items-stretch gap-2.5">
                     <button
                       type="button"
                       onClick={() => {
@@ -637,7 +678,7 @@ export function PublicStorefrontLogin({
                         setGuests(10);
                         setCopiedModalOrder(false);
                       }}
-                      className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[44px] sm:min-h-0 sm:py-2 rounded-lg border border-stone-700 hover:border-stone-500 text-stone-200 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
+                      className="flex-1 min-w-[138px] inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[44px] rounded-lg bg-[#0D0C0B]/70 border border-stone-700/80 hover:border-stone-500 hover:bg-stone-800/60 text-stone-200 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer"
                     >
                       <Calculator className="w-3.5 h-3.5 shrink-0" />
                       Simular Churrasco
@@ -647,13 +688,13 @@ export function PublicStorefrontLogin({
                       <button
                         type="button"
                         onClick={() => updateBagQty(item.id, 1)}
-                        className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] sm:min-h-0 sm:py-2 rounded-lg bg-red-800 hover:bg-red-700 text-stone-50 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                        className="flex-1 min-w-[138px] inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] rounded-lg bg-gradient-to-b from-red-800 to-red-900 hover:from-red-700 hover:to-red-800 ring-1 ring-inset ring-white/15 text-stone-50 text-xs font-semibold transition-all duration-200 whitespace-nowrap cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5 shrink-0" />
                         Adicionar ao Pedido
                       </button>
                     ) : (
-                      <div className="inline-flex items-center justify-between sm:justify-center gap-1.5 bg-stone-900 border border-stone-700 rounded-lg p-1">
+                      <div className="flex-1 min-w-[138px] min-h-[44px] inline-flex items-center justify-between gap-1.5 bg-[#0D0C0B] border border-stone-700/90 rounded-lg p-1">
                         {(() => {
                           const isKgUnit = normalizePricingUnit(item.unitLabel) === 'kg';
                           const stepQty = isKgUnit ? 0.5 : 1;
@@ -663,18 +704,18 @@ export function PublicStorefrontLogin({
                                 type="button"
                                 onClick={() => updateBagQty(item.id, -stepQty)}
                                 aria-label={`Remover ${formatQuantityByUnit(stepQty, item.unitLabel)} de ${item.name}`}
-                                className="min-w-[44px] min-h-[40px] sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center rounded-md hover:bg-stone-800 text-stone-200 cursor-pointer"
+                                className="min-w-[40px] min-h-[36px] flex items-center justify-center rounded-md hover:bg-stone-800 text-stone-200 cursor-pointer"
                               >
                                 <Minus className="w-3.5 h-3.5" />
                               </button>
-                              <span className="font-mono-tabular text-xs font-semibold text-stone-50 px-2 whitespace-nowrap">
+                              <span className="font-mono-tabular text-xs font-semibold text-stone-50 px-1.5 whitespace-nowrap">
                                 {formatQuantityByUnit(qty, item.unitLabel)}
                               </span>
                               <button
                                 type="button"
                                 onClick={() => updateBagQty(item.id, stepQty)}
                                 aria-label={`Adicionar ${formatQuantityByUnit(stepQty, item.unitLabel)} de ${item.name}`}
-                                className="min-w-[44px] min-h-[40px] sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center rounded-md bg-red-800 hover:bg-red-700 text-white cursor-pointer"
+                                className="min-w-[40px] min-h-[36px] flex items-center justify-center rounded-md bg-red-800 hover:bg-red-700 text-white cursor-pointer"
                               >
                                 <Plus className="w-3.5 h-3.5" />
                               </button>
@@ -692,7 +733,10 @@ export function PublicStorefrontLogin({
 
         {/* Direct Inquiry Summary Bar when visitor selects cuts */}
         {bagItems.length > 0 && (
-          <div className="bg-[#151311] border border-red-800/60 rounded-2xl p-5 sm:p-6 space-y-5">
+          <div
+            id="resumo-pedido"
+            className="bg-gradient-to-b from-[#171412] to-[#12100E] border border-amber-500/25 ring-1 ring-inset ring-white/[0.04] rounded-2xl p-5 sm:p-7 space-y-5 shadow-[0_24px_60px_-22px_rgba(0,0,0,0.85)]"
+          >
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2 text-xs font-medium text-amber-400">
@@ -927,28 +971,51 @@ export function PublicStorefrontLogin({
       </section>
 
       {/* Simple 3-Step Ordering Guide */}
-      <section id="como-pedir" className="border-t border-stone-800/80 bg-[#12100E]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 sm:py-12">
+      <section id="como-pedir" className="border-t border-stone-800/80 bg-[#0F0E0C]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16 space-y-8">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2.5">
+                <span className="h-px w-6 bg-amber-500/75 shrink-0" aria-hidden="true" />
+                <p className="text-[11px] sm:text-xs font-medium tracking-[0.16em] text-amber-400/90 uppercase">
+                  Atendimento Direto
+                </p>
+              </div>
+              <h2 className="font-display text-2xl sm:text-3xl font-semibold text-stone-50 mt-1">
+                Do pedido à brasa em três passos
+              </h2>
+            </div>
+            <p className="text-xs text-stone-400">
+              Aceitamos PIX e dinheiro na entrega ou retirada.
+            </p>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8">
-            <div className="space-y-1.5">
-              <p className="font-mono-tabular text-xs font-semibold text-amber-500">01.</p>
+            <div className="border-t border-stone-800/90 pt-5 space-y-2">
+              <p className="font-display italic text-2xl font-semibold text-amber-400/90 leading-none">
+                01
+              </p>
               <h3 className="text-base font-semibold text-stone-100">Escolha os cortes</h3>
               <p className="text-sm text-stone-400 leading-relaxed">
-                Adicione a quantidade desejada de Picanha Black e Contrafilé 1953 ou simule pelo número de convidados.
+                Adicione a quantidade desejada na vitrine ou use o simulador pelo número de convidados para calcular sem erro.
               </p>
             </div>
-            <div className="space-y-1.5">
-              <p className="font-mono-tabular text-xs font-semibold text-amber-500">02.</p>
+            <div className="border-t border-stone-800/90 pt-5 space-y-2">
+              <p className="font-display italic text-2xl font-semibold text-amber-400/90 leading-none">
+                02
+              </p>
               <h3 className="text-base font-semibold text-stone-100">Chame no WhatsApp</h3>
               <p className="text-sm text-stone-400 leading-relaxed">
                 Ao adicionar seus cortes, clique em um dos contatos no resumo do pedido para abrir o WhatsApp já preenchido.
               </p>
             </div>
-            <div className="space-y-1.5">
-              <p className="font-mono-tabular text-xs font-semibold text-amber-500">03.</p>
+            <div className="border-t border-stone-800/90 pt-5 space-y-2">
+              <p className="font-display italic text-2xl font-semibold text-amber-400/90 leading-none">
+                03
+              </p>
               <h3 className="text-base font-semibold text-stone-100">Retirada ou entrega</h3>
               <p className="text-sm text-stone-400 leading-relaxed">
-                Confirmamos o lote refrigerado (0°C – 2°C) na hora e finalizamos pagamento via PIX ou dinheiro.
+                Confirmamos o lote refrigerado (0°C – 2°C) na hora e finalizamos o pagamento via PIX ou dinheiro.
               </p>
             </div>
           </div>
@@ -957,11 +1024,14 @@ export function PublicStorefrontLogin({
 
       {/* Partner Login Area */}
       <section id="acesso-socios" className="border-t border-stone-800/80">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-10 sm:py-14 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6 sm:gap-8">
-          <div className="space-y-2 max-w-xl">
-            <p className="text-xs font-medium tracking-widest text-amber-500/90 uppercase">
-              Área Restrita · Sócios
-            </p>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6 sm:gap-8">
+          <div className="space-y-2.5 max-w-xl">
+            <div className="flex items-center gap-2.5">
+              <span className="h-px w-6 bg-amber-500/75 shrink-0" aria-hidden="true" />
+              <p className="text-[11px] sm:text-xs font-medium tracking-[0.16em] text-amber-400/90 uppercase">
+                Área Restrita · Sócios
+              </p>
+            </div>
             <h2 className="font-display text-2xl sm:text-3xl font-semibold text-stone-50">
               Painel de Gestão JER PRIME CARNES
             </h2>
@@ -970,14 +1040,14 @@ export function PublicStorefrontLogin({
             </p>
           </div>
 
-          <div className="w-full lg:w-auto lg:min-w-[320px] bg-[#151311] border border-stone-800 rounded-2xl p-5 sm:p-7 flex flex-col gap-4">
+          <div className="w-full lg:w-auto lg:min-w-[330px] bg-[#141210] border border-stone-800/90 ring-1 ring-inset ring-white/[0.04] rounded-2xl p-5 sm:p-7 flex flex-col gap-4 shadow-[0_20px_50px_-24px_rgba(0,0,0,0.85)]">
             <div className="flex items-center gap-3">
               <ResilientImage
                 src={BRAND_LOGO_URL}
                 alt="JER PRIME CARNES"
                 isLogo
                 className="h-10 w-10 object-cover rounded-full shrink-0"
-                containerClassName="h-10 w-10 rounded-full overflow-hidden shrink-0"
+                containerClassName="h-10 w-10 rounded-full overflow-hidden shrink-0 ring-1 ring-amber-500/30"
               />
               <div>
                 <p className="text-sm font-semibold text-stone-100">Portal dos Sócios</p>
@@ -995,7 +1065,7 @@ export function PublicStorefrontLogin({
               type="button"
               onClick={onSignIn}
               disabled={isSigningIn}
-              className="w-full inline-flex items-center justify-center gap-3 px-6 min-h-[44px] py-3 rounded-lg bg-red-800 hover:bg-red-700 disabled:opacity-60 text-stone-50 text-sm font-semibold transition-colors cursor-pointer"
+              className="w-full inline-flex items-center justify-center gap-3 px-6 min-h-[44px] py-3 rounded-lg bg-gradient-to-b from-red-800 to-red-900 hover:from-red-700 hover:to-red-800 ring-1 ring-inset ring-white/15 disabled:opacity-60 text-stone-50 text-sm font-semibold transition-all duration-200 cursor-pointer"
             >
               <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                 <path
@@ -1011,64 +1081,53 @@ export function PublicStorefrontLogin({
         </div>
       </section>
 
-      <footer className="mt-auto border-t border-stone-800/80 pt-6 pb-24 md:py-6 px-4 sm:px-6">
+      <footer className="mt-auto border-t border-stone-800/70 pt-6 pb-24 lg:py-7 px-4 sm:px-6 bg-[#080706]">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 sm:gap-4 text-center sm:text-left text-xs text-stone-500">
-          <span>JER PRIME CARNES · Boutique de Cortes Nobres</span>
-          <span>Vitrine Pública & Controle Interno</span>
+          <span className="font-medium text-stone-400">JER PRIME CARNES · Boutique de Cortes Nobres</span>
+          <span>Vitrine Pública &amp; Controle Interno</span>
         </div>
       </footer>
 
-      {/* Mobile Fixed Bottom Icon Navigation */}
+      {/* Mobile & Tablet Fixed Bottom Icon Navigation (4 non-duplicate destinations) */}
       <nav
         aria-label="Atalhos da vitrine no celular"
-        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#0D0C0B]/95 backdrop-blur-md border-t border-stone-800/90 px-1.5 pt-1 pb-[calc(0.375rem+env(safe-area-inset-bottom))] grid grid-cols-5 gap-1"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#0A0908]/95 backdrop-blur-md border-t border-stone-800/85 px-2 pt-1 pb-[calc(0.375rem+env(safe-area-inset-bottom))] grid grid-cols-4 gap-1"
       >
         <a
           href="#vitrine"
-          className="flex flex-col items-center justify-center gap-1 min-h-[54px] rounded-xl text-stone-300 hover:text-white active:bg-stone-800/70 transition-colors"
+          className="flex flex-col items-center justify-center gap-1 min-h-[50px] rounded-xl text-stone-300 hover:text-white active:bg-stone-800/70 transition-colors"
         >
-          <Home className="w-5 h-5 text-amber-400 shrink-0" />
+          <Home className="w-4 h-4 text-amber-400 shrink-0" />
           <span className="text-[10px] font-medium leading-none">Início</span>
         </a>
         <a
           href="#cortes"
-          className="relative flex flex-col items-center justify-center gap-1 min-h-[54px] rounded-xl text-stone-300 hover:text-white active:bg-stone-800/70 transition-colors"
+          className="flex flex-col items-center justify-center gap-1 min-h-[50px] rounded-xl text-stone-300 hover:text-white active:bg-stone-800/70 transition-colors"
         >
-          <ShoppingBag className="w-5 h-5 text-red-400 shrink-0" />
-          <span className="text-[10px] font-medium leading-none">Cortes</span>
+          <Flame className="w-4 h-4 text-amber-500 shrink-0" />
+          <span className="text-[10px] font-medium leading-none">Catálogo</span>
+        </a>
+        <a
+          href={bagItems.length > 0 ? '#resumo-pedido' : '#como-pedir'}
+          className="relative flex flex-col items-center justify-center gap-1 min-h-[50px] rounded-xl text-stone-300 hover:text-white active:bg-stone-800/70 transition-colors"
+        >
+          <ShoppingBag className="w-4 h-4 text-red-400 shrink-0" />
+          <span className="text-[10px] font-medium leading-none">
+            {bagItems.length > 0 ? 'Pedido' : 'Como Pedir'}
+          </span>
           {bagTotalPackages > 0 && (
-            <span className="font-mono-tabular absolute top-1 right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-red-700 text-white text-[9px] font-bold flex items-center justify-center leading-none">
+            <span className="font-mono-tabular absolute top-1 right-4 min-w-[16px] h-4 px-1 rounded-full bg-red-700 text-white text-[9px] font-bold flex items-center justify-center leading-none">
               {Number.isInteger(bagTotalPackages)
                 ? bagTotalPackages
                 : bagTotalPackages.toFixed(1)}
             </span>
           )}
         </a>
-        <button
-          type="button"
-          onClick={() => setTipsModalOpen(true)}
-          className="flex flex-col items-center justify-center gap-1 min-h-[54px] rounded-xl text-stone-300 hover:text-white active:bg-stone-800/70 transition-colors cursor-pointer"
-        >
-          <Flame className="w-5 h-5 text-amber-500 shrink-0" />
-          <span className="text-[10px] font-medium leading-none">Dicas</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setFeedbackError(null);
-            setFeedbackSubmitted(false);
-            setFeedbackModalOpen(true);
-          }}
-          className="flex flex-col items-center justify-center gap-1 min-h-[54px] rounded-xl text-stone-300 hover:text-white active:bg-stone-800/70 transition-colors cursor-pointer"
-        >
-          <MessageSquare className="w-5 h-5 text-stone-200 shrink-0" />
-          <span className="text-[10px] font-medium leading-none">Feedback</span>
-        </button>
         <a
           href="#acesso-socios"
-          className="flex flex-col items-center justify-center gap-1 min-h-[54px] rounded-xl text-stone-300 hover:text-white active:bg-stone-800/70 transition-colors"
+          className="flex flex-col items-center justify-center gap-1 min-h-[50px] rounded-xl text-stone-300 hover:text-white active:bg-stone-800/70 transition-colors"
         >
-          <Lock className="w-5 h-5 text-stone-400 shrink-0" />
+          <Lock className="w-4 h-4 text-stone-400 shrink-0" />
           <span className="text-[10px] font-medium leading-none">Sócios</span>
         </a>
       </nav>
@@ -1083,7 +1142,7 @@ export function PublicStorefrontLogin({
           onClick={() => setSelectedCut(null)}
         >
           <div
-            className="bg-[#161412] border border-stone-800 rounded-2xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto shadow-2xl"
+            className="bg-[#141210] border border-stone-800/90 ring-1 ring-inset ring-white/[0.05] rounded-2xl max-w-2xl w-full max-h-[90dvh] overflow-y-auto shadow-[0_24px_80px_-16px_rgba(0,0,0,0.9)]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="grid grid-cols-1 md:grid-cols-2">
@@ -1218,10 +1277,10 @@ export function PublicStorefrontLogin({
           onClick={() => setTipsModalOpen(false)}
         >
           <div
-            className="bg-[#161412] border border-stone-800 rounded-2xl max-w-3xl w-full max-h-[90dvh] overflow-y-auto shadow-2xl"
+            className="bg-[#141210] border border-stone-800/90 ring-1 ring-inset ring-white/[0.05] rounded-2xl max-w-3xl w-full max-h-[90dvh] overflow-y-auto shadow-[0_24px_80px_-16px_rgba(0,0,0,0.9)]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="sticky top-0 z-10 bg-[#161412]/95 backdrop-blur-md px-5 sm:px-6 py-4 border-b border-stone-800 flex items-center justify-between gap-3">
+            <div className="sticky top-0 z-10 bg-[#141210]/95 backdrop-blur-md px-5 sm:px-6 py-4 border-b border-stone-800 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <Flame className="w-5 h-5 text-amber-500 shrink-0" />
                 <div className="min-w-0">
@@ -1559,10 +1618,10 @@ export function PublicStorefrontLogin({
           onClick={() => setHeritageModalOpen(false)}
         >
           <div
-            className="bg-[#161412] border border-stone-800 rounded-2xl max-w-4xl w-full max-h-[90dvh] overflow-y-auto shadow-2xl"
+            className="bg-[#141210] border border-stone-800/90 ring-1 ring-inset ring-white/[0.05] rounded-2xl max-w-4xl w-full max-h-[90dvh] overflow-y-auto shadow-[0_24px_80px_-16px_rgba(0,0,0,0.9)]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="sticky top-0 z-10 bg-[#161412]/95 backdrop-blur-md px-5 sm:px-6 py-4 border-b border-stone-800 flex items-center justify-between gap-3">
+            <div className="sticky top-0 z-10 bg-[#141210]/95 backdrop-blur-md px-5 sm:px-6 py-4 border-b border-stone-800 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <BookOpen className="w-5 h-5 text-amber-500 shrink-0" />
                 <div className="min-w-0">
@@ -1588,7 +1647,7 @@ export function PublicStorefrontLogin({
             </div>
 
             <div className="p-5 sm:p-6 space-y-6">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-1 bg-stone-900 border border-stone-800 rounded-xl">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 p-1 bg-stone-900 border border-stone-800 rounded-xl">
                 <button
                   type="button"
                   onClick={() => setActiveHeritageCut('contrafile')}
@@ -1611,6 +1670,17 @@ export function PublicStorefrontLogin({
                 >
                   Picanha Black Friboi
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveHeritageCut('vazio')}
+                  className={`min-h-[42px] px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    activeHeritageCut === 'vazio'
+                      ? 'bg-red-800 text-stone-50'
+                      : 'text-stone-300 hover:text-stone-50 hover:bg-stone-800/70'
+                  }`}
+                >
+                  Bife do Vazio 1953
+                </button>
               </div>
 
               {(() => {
@@ -1630,7 +1700,7 @@ export function PublicStorefrontLogin({
                           viewBox="0 0 520 290"
                           className="w-full h-auto select-none"
                           role="img"
-                          aria-label="Mapa anatômico do boi destacando a localização do Contrafilé 1953 no lombo dorsal e da Picanha Black Friboi na garupa sobre a alcatra"
+                          aria-label="Mapa anatômico do boi destacando a localização do Contrafilé 1953 no lombo dorsal, da Picanha Black Friboi na garupa sobre a alcatra e do Bife do Vazio 1953 na região abdominal do flanco"
                         >
                           <line
                             x1="36"
@@ -1733,7 +1803,7 @@ export function PublicStorefrontLogin({
                           <text x="156" y="138" textAnchor="middle" fill="#57534E" fontSize="9">
                             Dianteiro / Acém
                           </text>
-                          <text x="272" y="168" textAnchor="middle" fill="#57534E" fontSize="9">
+                          <text x="240" y="172" textAnchor="middle" fill="#57534E" fontSize="9">
                             Costela
                           </text>
                           <text x="298" y="140" textAnchor="middle" fill="#57534E" fontSize="8">
@@ -1794,11 +1864,74 @@ export function PublicStorefrontLogin({
                               Picanha
                             </text>
                           </g>
+
+                          <g
+                            onClick={() => setActiveHeritageCut('vazio')}
+                            className="cursor-pointer"
+                          >
+                            <path
+                              d="M 288,147 L 340,147 L 340,193 Q 310,194 278,192 Q 280,168 288,147 Z"
+                              fill={
+                                activeHeritageCut === 'vazio'
+                                  ? 'rgba(16, 185, 129, 0.44)'
+                                  : 'rgba(16, 185, 129, 0.14)'
+                              }
+                              stroke={activeHeritageCut === 'vazio' ? '#10B981' : '#065F46'}
+                              strokeWidth={activeHeritageCut === 'vazio' ? '2' : '1.2'}
+                            />
+                            <text
+                              x="311"
+                              y="173"
+                              textAnchor="middle"
+                              fill={activeHeritageCut === 'vazio' ? '#D1FAE5' : '#A8A29E'}
+                              fontSize="9.5"
+                              fontWeight="700"
+                            >
+                              Vazio
+                            </text>
+                          </g>
+
+                          <g>
+                            <line
+                              x1="310"
+                              y1="190"
+                              x2="282"
+                              y2="224"
+                              stroke={activeHeritageCut === 'vazio' ? '#10B981' : '#57534E'}
+                              strokeWidth="1.5"
+                              strokeDasharray="3 3"
+                            />
+                            <circle
+                              cx="310"
+                              cy="190"
+                              r="3.5"
+                              fill={activeHeritageCut === 'vazio' ? '#10B981' : '#78716C'}
+                            />
+                            <text
+                              x="282"
+                              y="237"
+                              textAnchor="middle"
+                              fill={activeHeritageCut === 'vazio' ? '#34D399' : '#A8A29E'}
+                              fontSize="11"
+                              fontWeight="700"
+                            >
+                              BIFE DO VAZIO
+                            </text>
+                            <text
+                              x="282"
+                              y="249"
+                              textAnchor="middle"
+                              fill="#78716C"
+                              fontSize="9"
+                            >
+                              Flanco · Região Abdominal
+                            </text>
+                          </g>
                         </svg>
 
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-stone-800/80 text-[11px] text-stone-400">
                           <span>Clique em uma área destacada no boi para alternar</span>
-                          <div className="flex items-center gap-4">
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                             <span className="inline-flex items-center gap-1.5">
                               <span className="w-2.5 h-2.5 rounded-sm bg-amber-500/80 inline-block" />
                               Contrafilé 1953
@@ -1806,6 +1939,10 @@ export function PublicStorefrontLogin({
                             <span className="inline-flex items-center gap-1.5">
                               <span className="w-2.5 h-2.5 rounded-sm bg-red-600/90 inline-block" />
                               Picanha Black
+                            </span>
+                            <span className="inline-flex items-center gap-1.5">
+                              <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500/80 inline-block" />
+                              Bife do Vazio
                             </span>
                           </div>
                         </div>
@@ -1864,54 +2001,52 @@ export function PublicStorefrontLogin({
 
                 return (
                   <div className="pt-4 border-t border-stone-800 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-                    <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5">
-                      {matchingCatalogItem && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              updateBagQty(matchingCatalogItem.id, 1);
-                              setHeritageModalOpen(false);
-                              document
-                                .getElementById('cortes')
-                                ?.scrollIntoView({ behavior: 'smooth' });
-                            }}
-                            className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] sm:min-h-[42px] py-2 rounded-lg bg-red-800 hover:bg-red-700 text-stone-50 text-xs font-semibold transition-colors cursor-pointer text-center"
-                          >
-                            <Plus className="w-3.5 h-3.5 shrink-0" />
-                            <span>
-                              Adicionar {matchingCatalogItem.name} (
-                              {isCatalogPriceHidden(matchingCatalogItem)
-                                ? 'Sob consulta'
-                                : formatBRL(matchingCatalogItem.pricePerKg)}
-                              )
-                            </span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setHeritageModalOpen(false);
-                              setSelectedCut(matchingCatalogItem);
-                              setGuests(10);
-                              setCopiedModalOrder(false);
-                            }}
-                            className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] sm:min-h-[42px] rounded-lg border border-stone-700 hover:border-stone-500 text-stone-200 text-xs font-medium transition-colors cursor-pointer"
-                          >
-                            <Calculator className="w-3.5 h-3.5 shrink-0" />
-                            Simular Churrasco
-                          </button>
-                        </>
-                      )}
-                    </div>
-
-                    <a
-                      href="#cortes"
-                      onClick={() => setHeritageModalOpen(false)}
-                      className="inline-flex items-center justify-center gap-2 px-5 min-h-[44px] sm:min-h-[42px] rounded-lg bg-stone-100 hover:bg-white text-stone-950 text-xs font-semibold transition-colors whitespace-nowrap"
-                    >
-                      Escolher Cortes na Vitrine
-                      <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-                    </a>
+                    {matchingCatalogItem ? (
+                      <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 w-full">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            updateBagQty(matchingCatalogItem.id, 1);
+                            setHeritageModalOpen(false);
+                            document
+                              .getElementById('cortes')
+                              ?.scrollIntoView({ behavior: 'smooth' });
+                          }}
+                          className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] sm:min-h-[42px] py-2 rounded-lg bg-red-800 hover:bg-red-700 text-stone-50 text-xs font-semibold transition-colors cursor-pointer text-center"
+                        >
+                          <Plus className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            Adicionar {matchingCatalogItem.name} (
+                            {isCatalogPriceHidden(matchingCatalogItem)
+                              ? 'Sob consulta'
+                              : formatBRL(matchingCatalogItem.pricePerKg)}
+                            )
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHeritageModalOpen(false);
+                            setSelectedCut(matchingCatalogItem);
+                            setGuests(10);
+                            setCopiedModalOrder(false);
+                          }}
+                          className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] sm:min-h-[42px] rounded-lg border border-stone-700 hover:border-stone-500 text-stone-200 text-xs font-medium transition-colors cursor-pointer"
+                        >
+                          <Calculator className="w-3.5 h-3.5 shrink-0" />
+                          Simular Churrasco
+                        </button>
+                      </div>
+                    ) : (
+                      <a
+                        href="#cortes"
+                        onClick={() => setHeritageModalOpen(false)}
+                        className="inline-flex items-center justify-center gap-2 px-5 min-h-[44px] sm:min-h-[42px] rounded-lg bg-stone-100 hover:bg-white text-stone-950 text-xs font-semibold transition-colors whitespace-nowrap sm:ml-auto"
+                      >
+                        Escolher Cortes na Vitrine
+                        <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                      </a>
+                    )}
                   </div>
                 );
               })()}
@@ -1930,7 +2065,7 @@ export function PublicStorefrontLogin({
           onClick={() => setFeedbackModalOpen(false)}
         >
           <div
-            className="bg-[#161412] border border-stone-800 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto shadow-2xl"
+            className="bg-[#141210] border border-stone-800/90 ring-1 ring-inset ring-white/[0.05] rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto shadow-[0_24px_80px_-16px_rgba(0,0,0,0.9)]"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 sm:px-6 py-4 border-b border-stone-800 flex items-center justify-between gap-3">
