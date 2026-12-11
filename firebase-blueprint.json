@@ -142,6 +142,9 @@
         "inStock": {
           "type": "boolean"
         },
+        "hidePriceWhenOutOfStock": {
+          "type": "boolean"
+        },
         "featured": {
           "type": "boolean"
         },
@@ -238,6 +241,9 @@
           "type": "boolean"
         },
         "active": {
+          "type": "boolean"
+        },
+        "hidePriceWhenOutOfStock": {
           "type": "boolean"
         },
         "createdByUid": {

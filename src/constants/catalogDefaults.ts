@@ -133,6 +133,19 @@ export function formatBRL(value: number): string {
   }).format(Number.isFinite(value) ? value : 0);
 }
 
+export function isCatalogPriceHidden(item: {
+  inStock?: boolean;
+  stockKg?: number;
+  pricePerKg?: number;
+  hidePriceWhenOutOfStock?: boolean;
+}): boolean {
+  const price = Number(item.pricePerKg ?? 0);
+  if (price <= 0) return true;
+  const outOfStock =
+    item.inStock !== undefined ? !item.inStock : Number(item.stockKg ?? 0) <= 0;
+  return Boolean(item.hidePriceWhenOutOfStock && outOfStock);
+}
+
 export const PRICING_UNIT_OPTIONS: Array<{
   value: PricingUnit;
   label: string;

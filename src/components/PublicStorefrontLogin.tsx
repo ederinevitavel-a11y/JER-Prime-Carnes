@@ -25,6 +25,7 @@ import {
   formatQuantityByUnit,
   getUnitSuffix,
   HERO_BANNER_IMAGE,
+  isCatalogPriceHidden,
   normalizePricingUnit,
   PAYMENT_METHOD_LABELS,
   PRODUCT_IMAGES,
@@ -172,11 +173,13 @@ export function PublicStorefrontLogin({
   } | null>(null);
 
   const selectedCutUnit = normalizePricingUnit(selectedCut?.unitLabel);
+  const selectedCutPriceHidden = selectedCut ? isCatalogPriceHidden(selectedCut) : false;
   const recommendedPackages =
     selectedCutUnit === 'kg'
       ? Math.max(0.5, Math.round(guests * 0.4 * 2) / 2)
       : Math.max(1, Math.ceil(guests / 2));
-  const estimatedPrice = selectedCut ? recommendedPackages * selectedCut.pricePerKg : 0;
+  const estimatedPrice =
+    selectedCut && !selectedCutPriceHidden ? recommendedPackages * selectedCut.pricePerKg : 0;
 
   const catalogPricingSummary = useMemo(() => {
     if (catalog.length === 0) return 'Preço por Pacote';
@@ -197,10 +200,19 @@ export function PublicStorefrontLogin({
   }, [catalog, bagQuantities]);
 
   const bagTotalPackages = bagItems.reduce((sum, entry) => sum + entry.qty, 0);
+  const bagHasHiddenPrice = bagItems.some(({ item }) => isCatalogPriceHidden(item));
+  const bagAllHiddenPrice =
+    bagItems.length > 0 && bagItems.every(({ item }) => isCatalogPriceHidden(item));
   const bagTotalPrice = bagItems.reduce(
-    (sum, entry) => sum + entry.qty * entry.item.pricePerKg,
+    (sum, entry) =>
+      sum + (isCatalogPriceHidden(entry.item) ? 0 : entry.qty * entry.item.pricePerKg),
     0
   );
+  const bagTotalDisplay = bagAllHiddenPrice
+    ? 'Sob consulta'
+    : bagHasHiddenPrice
+      ? `${formatBRL(bagTotalPrice)} + sob consulta`
+      : formatBRL(bagTotalPrice);
   const bagSummaryLabel = useMemo(() => {
     if (bagItems.length === 0) return '0 cortes';
     const units = new Set(bagItems.map(({ item }) => normalizePricingUnit(item.unitLabel)));
@@ -234,6 +246,9 @@ export function PublicStorefrontLogin({
     if (!selectedCut) return '';
     const unit = getUnitSuffix(selectedCut.unitLabel);
     const greeting = partnerName ? `Olá, ${partnerName}! ` : 'Olá, equipe JER PRIME CARNES! ';
+    if (isCatalogPriceHidden(selectedCut)) {
+      return `${greeting}Gostaria de consultar disponibilidade e valor de ${formatQuantityByUnit(recommendedPackages, selectedCut.unitLabel)} de ${selectedCut.name} (preço sob consulta) para aproximadamente ${guests} pessoas.`;
+    }
     return `${greeting}Gostaria de pedir ${formatQuantityByUnit(recommendedPackages, selectedCut.unitLabel)} de ${selectedCut.name} (${formatBRL(selectedCut.pricePerKg)}/${unit} · total estimado ${formatBRL(estimatedPrice)}) para aproximadamente ${guests} pessoas.`;
   };
 
@@ -249,11 +264,12 @@ export function PublicStorefrontLogin({
     const paymentLine = `\nPagamento: ${PAYMENT_METHOD_LABELS[orderPaymentMethod]}`;
     const deliveryLine = orderDeliveryDate ? `\nData desejada: ${orderDeliveryDate.split('-').reverse().join('/')}` : '';
     const notesLine = orderNotes.trim() ? `\nObs: ${orderNotes.trim()}` : '';
-    const lines = bagItems.map(
-      ({ item, qty }) =>
-        `- ${formatQuantityByUnit(qty, item.unitLabel)} de ${item.name} (${formatBRL(item.pricePerKg)}/${getUnitSuffix(item.unitLabel)} = ${formatBRL(qty * item.pricePerKg)})`
+    const lines = bagItems.map(({ item, qty }) =>
+      isCatalogPriceHidden(item)
+        ? `- ${formatQuantityByUnit(qty, item.unitLabel)} de ${item.name} (preço sob consulta)`
+        : `- ${formatQuantityByUnit(qty, item.unitLabel)} de ${item.name} (${formatBRL(item.pricePerKg)}/${getUnitSuffix(item.unitLabel)} = ${formatBRL(qty * item.pricePerKg)})`
     );
-    return `${greeting}Gostaria de fechar o seguinte pedido${codeTag} na JER PRIME CARNES:\n${lines.join('\n')}\nTotal estimado: ${formatBRL(bagTotalPrice)} (${bagSummaryLabel}).${clientLine}${paymentLine}${deliveryLine}${notesLine}`;
+    return `${greeting}Gostaria de fechar o seguinte pedido${codeTag} na JER PRIME CARNES:\n${lines.join('\n')}\nTotal estimado: ${bagTotalDisplay} (${bagSummaryLabel}).${clientLine}${paymentLine}${deliveryLine}${notesLine}`;
   };
 
   const handleSavePublicOrder = async (preferredPartner = ''): Promise<string | null> => {
@@ -275,7 +291,7 @@ export function PublicStorefrontLogin({
           productName: item.name,
           quantityKg: qty,
           unitLabel: normalizePricingUnit(item.unitLabel),
-          unitPricePerKg: item.pricePerKg,
+          unitPricePerKg: isCatalogPriceHidden(item) ? 0 : item.pricePerKg,
         })),
       });
       setSubmittedOrder({
@@ -284,7 +300,7 @@ export function PublicStorefrontLogin({
         itemsText: bagItems
           .map(({ item, qty }) => `${formatQuantityByUnit(qty, item.unitLabel)} de ${item.name}`)
           .join(' · '),
-        totalText: formatBRL(bagTotalPrice),
+        totalText: bagTotalDisplay,
       });
       return res.orderCode;
     } catch (err) {
@@ -457,12 +473,18 @@ export function PublicStorefrontLogin({
               {catalog.slice(0, 2).map((item) => (
                 <div key={item.id} className="min-w-0">
                   <p className="text-[11px] sm:text-xs text-stone-400 break-words leading-snug">{item.name}</p>
-                  <p className="font-mono-tabular text-base sm:text-lg font-semibold text-stone-50 mt-0.5 break-words">
-                    {formatBRL(item.pricePerKg)}
-                    <span className="text-[11px] font-normal text-stone-400">
-                      /{item.unitLabel || 'pacote'}
-                    </span>
-                  </p>
+                  {isCatalogPriceHidden(item) ? (
+                    <p className="text-sm sm:text-base font-semibold text-amber-400 mt-0.5">
+                      Sob consulta
+                    </p>
+                  ) : (
+                    <p className="font-mono-tabular text-base sm:text-lg font-semibold text-stone-50 mt-0.5 break-words">
+                      {formatBRL(item.pricePerKg)}
+                      <span className="text-[11px] font-normal text-stone-400">
+                        /{item.unitLabel || 'pacote'}
+                      </span>
+                    </p>
+                  )}
                 </div>
               ))}
               <div className="col-span-2 sm:col-span-1 min-w-0">
@@ -572,12 +594,18 @@ export function PublicStorefrontLogin({
                       <h3 className="font-display text-2xl sm:text-3xl font-semibold text-stone-50 break-words">
                         {item.name}
                       </h3>
-                      <p className="font-mono-tabular text-lg sm:text-xl font-bold text-stone-50 shrink-0">
-                        {formatBRL(item.pricePerKg)}
-                        <span className="text-xs font-normal text-stone-400">
-                          /{item.unitLabel || 'pacote'}
-                        </span>
-                      </p>
+                      {isCatalogPriceHidden(item) ? (
+                        <p className="text-sm sm:text-base font-semibold text-amber-400 shrink-0">
+                          Sob consulta
+                        </p>
+                      ) : (
+                        <p className="font-mono-tabular text-lg sm:text-xl font-bold text-stone-50 shrink-0">
+                          {formatBRL(item.pricePerKg)}
+                          <span className="text-xs font-normal text-stone-400">
+                            /{item.unitLabel || 'pacote'}
+                          </span>
+                        </p>
+                      )}
                     </div>
 
                     <p className="text-sm text-stone-300 leading-relaxed">
@@ -673,9 +701,10 @@ export function PublicStorefrontLogin({
                 </div>
                 <p className="text-sm text-stone-200">
                   {bagItems
-                    .map(
-                      ({ item, qty }) =>
-                        `${formatQuantityByUnit(qty, item.unitLabel)} de ${item.name} (${formatBRL(qty * item.pricePerKg)})`
+                    .map(({ item, qty }) =>
+                      isCatalogPriceHidden(item)
+                        ? `${formatQuantityByUnit(qty, item.unitLabel)} de ${item.name} (sob consulta)`
+                        : `${formatQuantityByUnit(qty, item.unitLabel)} de ${item.name} (${formatBRL(qty * item.pricePerKg)})`
                     )
                     .join(' · ')}
                 </p>
@@ -685,7 +714,7 @@ export function PublicStorefrontLogin({
                 <div className="text-left sm:text-right mr-auto lg:mr-0">
                   <p className="text-[11px] text-stone-400">Total estimado</p>
                   <p className="font-mono-tabular text-xl font-bold text-stone-50">
-                    {formatBRL(bagTotalPrice)}
+                    {bagTotalDisplay}
                   </p>
                 </div>
 
@@ -1095,8 +1124,10 @@ export function PublicStorefrontLogin({
                   </div>
 
                   <p className="text-xs text-stone-400 mt-1">
-                    {selectedCut.marblingGrade} · {formatBRL(selectedCut.pricePerKg)} /{' '}
-                    {selectedCut.unitLabel || 'pacote'}
+                    {selectedCut.marblingGrade} ·{' '}
+                    {selectedCutPriceHidden
+                      ? 'Preço sob consulta'
+                      : `${formatBRL(selectedCut.pricePerKg)} / ${selectedCut.unitLabel || 'pacote'}`}
                   </p>
                   <p className="text-sm text-stone-300 mt-3 leading-relaxed">
                     {selectedCut.description}
@@ -1120,7 +1151,7 @@ export function PublicStorefrontLogin({
                     <div className="flex items-center justify-between mt-3 text-sm">
                       <span className="text-stone-400">Estimativa para o corte:</span>
                       <span className="font-mono-tabular font-semibold text-stone-50">
-                        {formatBRL(estimatedPrice)}
+                        {selectedCutPriceHidden ? 'Sob consulta' : formatBRL(estimatedPrice)}
                       </span>
                     </div>
                   </div>
@@ -1280,15 +1311,25 @@ export function PublicStorefrontLogin({
                         Corte com capa de gordura uniforme e marmoreio intenso. O segredo está no corte grosso transversal às fibras e na selagem inicial da gordura.
                       </p>
                       <div className="pt-1 flex flex-wrap items-center gap-3">
-                        <span className="font-mono-tabular text-sm font-semibold text-stone-100">
-                          {formatBRL(
-                            catalog.find((c) => c.id === 'picanha_black')?.pricePerKg ?? 42
-                          )}
-                          <span className="text-xs font-normal text-stone-400">
-                            {' '}
-                            / {getUnitSuffix(catalog.find((c) => c.id === 'picanha_black')?.unitLabel)}
-                          </span>
-                        </span>
+                        {(() => {
+                          const picanhaItem = catalog.find((c) => c.id === 'picanha_black');
+                          if (picanhaItem && isCatalogPriceHidden(picanhaItem)) {
+                            return (
+                              <span className="text-sm font-semibold text-amber-400">
+                                Sob consulta
+                              </span>
+                            );
+                          }
+                          return (
+                            <span className="font-mono-tabular text-sm font-semibold text-stone-100">
+                              {formatBRL(picanhaItem?.pricePerKg ?? 42)}
+                              <span className="text-xs font-normal text-stone-400">
+                                {' '}
+                                / {getUnitSuffix(picanhaItem?.unitLabel)}
+                              </span>
+                            </span>
+                          );
+                        })()}
                         <button
                           type="button"
                           onClick={() => {
@@ -1369,15 +1410,25 @@ export function PublicStorefrontLogin({
                         Fibras curtas, maciez natural e tira de gordura lateral que garante sabor marcante na grelha de alta temperatura.
                       </p>
                       <div className="pt-1 flex flex-wrap items-center gap-3">
-                        <span className="font-mono-tabular text-sm font-semibold text-stone-100">
-                          {formatBRL(
-                            catalog.find((c) => c.id === 'contrafile_1953')?.pricePerKg ?? 28
-                          )}
-                          <span className="text-xs font-normal text-stone-400">
-                            {' '}
-                            / {getUnitSuffix(catalog.find((c) => c.id === 'contrafile_1953')?.unitLabel)}
-                          </span>
-                        </span>
+                        {(() => {
+                          const contrafileItem = catalog.find((c) => c.id === 'contrafile_1953');
+                          if (contrafileItem && isCatalogPriceHidden(contrafileItem)) {
+                            return (
+                              <span className="text-sm font-semibold text-amber-400">
+                                Sob consulta
+                              </span>
+                            );
+                          }
+                          return (
+                            <span className="font-mono-tabular text-sm font-semibold text-stone-100">
+                              {formatBRL(contrafileItem?.pricePerKg ?? 28)}
+                              <span className="text-xs font-normal text-stone-400">
+                                {' '}
+                                / {getUnitSuffix(contrafileItem?.unitLabel)}
+                              </span>
+                            </span>
+                          );
+                        })()}
                         <button
                           type="button"
                           onClick={() => {
@@ -1829,7 +1880,11 @@ export function PublicStorefrontLogin({
                           >
                             <Plus className="w-3.5 h-3.5 shrink-0" />
                             <span>
-                              Adicionar {matchingCatalogItem.name} ({formatBRL(matchingCatalogItem.pricePerKg)})
+                              Adicionar {matchingCatalogItem.name} (
+                              {isCatalogPriceHidden(matchingCatalogItem)
+                                ? 'Sob consulta'
+                                : formatBRL(matchingCatalogItem.pricePerKg)}
+                              )
                             </span>
                           </button>
                           <button

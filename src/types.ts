@@ -82,6 +82,7 @@ export interface PublicCatalogItem {
   imageUrl: string;
   fallbackImageUrl?: string;
   inStock: boolean;
+  hidePriceWhenOutOfStock?: boolean;
   featured: boolean;
   published: boolean;
   updatedByUid?: string;
@@ -108,6 +109,7 @@ export interface Product {
   batchCode: string;
   featured: boolean;
   active: boolean;
+  hidePriceWhenOutOfStock?: boolean;
   createdByUid: string;
   updatedByUid: string;
   updatedByName: string;

@@ -402,6 +402,7 @@ export async function seedInitialProducts(actor: ActivePartnerActor): Promise<vo
         marblingGrade: template.marblingGrade,
         imageUrl: template.imageUrl,
         inStock: template.stockKg > 0,
+        hidePriceWhenOutOfStock: false,
         featured: template.featured,
         published: true,
         updatedByUid: actor.uid,
@@ -486,6 +487,7 @@ export async function addStockEntry(params: {
         marblingGrade: clampStr(product.marblingGrade, 40),
         imageUrl: clampStr(product.imageUrl || resolveFallbackImage(product.id), 500),
         inStock: newStock > 0,
+        hidePriceWhenOutOfStock: Boolean(product.hidePriceWhenOutOfStock),
         featured: product.featured,
         published: product.active,
         updatedByUid: actor.uid,
@@ -571,6 +573,7 @@ export async function recordManualAdjustment(params: {
       marblingGrade: clampStr(product.marblingGrade, 40),
       imageUrl: clampStr(product.imageUrl || resolveFallbackImage(product.id), 500),
       inStock: sanitizedNewStock > 0,
+      hidePriceWhenOutOfStock: Boolean(product.hidePriceWhenOutOfStock),
       featured: product.featured,
       published: product.active,
       updatedByUid: actor.uid,
@@ -761,6 +764,7 @@ export async function commitSaleOrQuickExit(params: {
         marblingGrade: clampStr(line.product.marblingGrade, 40),
         imageUrl: clampStr(line.product.imageUrl || resolveFallbackImage(line.product.id), 500),
         inStock: newStock > 0,
+        hidePriceWhenOutOfStock: Boolean(line.product.hidePriceWhenOutOfStock),
         featured: line.product.featured,
         published: line.product.active,
         updatedByUid: actor.uid,
@@ -869,6 +873,7 @@ export async function saveProductCatalog(params: {
   batchCode: string;
   featured: boolean;
   active: boolean;
+  hidePriceWhenOutOfStock?: boolean;
   actor: ActivePartnerActor;
 }): Promise<void> {
   const isNew = !params.id;
@@ -877,7 +882,13 @@ export async function saveProductCatalog(params: {
   const stockKg = roundKg(Math.max(0, params.stockKg));
   const minStockKg = roundKg(Math.max(0, params.minStockKg));
   const costPerKg = roundMoney(Math.max(0, params.costPerKg));
-  const pricePerKg = roundMoney(Math.max(0.01, params.pricePerKg));
+  const pricePerKg = roundMoney(Math.max(0, params.pricePerKg));
+  const hidePriceWhenOutOfStock = Boolean(params.hidePriceWhenOutOfStock);
+  if (stockKg > 0 && !hidePriceWhenOutOfStock && pricePerKg <= 0) {
+    throw new Error(
+      'Informe um preço de venda maior que zero para cortes em estoque, ou marque a opção para ocultar preço sem estoque.'
+    );
+  }
   const unitLabel = normalizePricingUnit(params.unitLabel);
   const imgUrl = sanitizeWritableImageUrl(params.imageUrl, resolveFallbackImage(docId));
 
@@ -906,6 +917,7 @@ export async function saveProductCatalog(params: {
         batchCode: clampStr(params.batchCode, 40),
         featured: params.featured,
         active: params.active,
+        hidePriceWhenOutOfStock,
         createdByUid: params.actor.uid,
         updatedByUid: params.actor.uid,
         updatedByName: clampStr(params.actor.name, BLUEPRINT_LIMITS.NAME_MAX),
@@ -949,6 +961,7 @@ export async function saveProductCatalog(params: {
         batchCode: clampStr(params.batchCode, 40),
         featured: params.featured,
         active: params.active,
+        hidePriceWhenOutOfStock,
         updatedByUid: params.actor.uid,
         updatedByName: clampStr(params.actor.name, BLUEPRINT_LIMITS.NAME_MAX),
         updatedAt: serverTimestamp(),
@@ -968,6 +981,7 @@ export async function saveProductCatalog(params: {
       marblingGrade: clampStr(params.marblingGrade, 40),
       imageUrl: imgUrl,
       inStock: stockKg > 0,
+      hidePriceWhenOutOfStock,
       featured: params.featured,
       published: params.active,
       updatedByUid: params.actor.uid,
@@ -1016,6 +1030,93 @@ export async function updateProductPricingUnit(params: {
       marblingGrade: clampStr(product.marblingGrade, 40),
       imageUrl: clampStr(product.imageUrl || resolveFallbackImage(product.id), 500),
       inStock: product.stockKg > 0,
+      hidePriceWhenOutOfStock: Boolean(product.hidePriceWhenOutOfStock),
+      featured: product.featured,
+      published: product.active,
+      updatedByUid: actor.uid,
+      updatedAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `products/${product.id}`);
+  }
+}
+
+export async function updateProductStorefrontVisibility(params: {
+  product: Product;
+  active: boolean;
+  actor: ActivePartnerActor;
+}): Promise<void> {
+  const { product, active, actor } = params;
+  const unitLabel = normalizePricingUnit(product.unitLabel);
+
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'products', product.id), {
+      active,
+      updatedByUid: actor.uid,
+      updatedByName: clampStr(actor.name, BLUEPRINT_LIMITS.NAME_MAX),
+      updatedAt: serverTimestamp(),
+    });
+
+    batch.set(doc(db, 'publicCatalog', product.id), {
+      id: product.id,
+      storeId: STORE_ID,
+      name: clampStr(product.name, BLUEPRINT_LIMITS.NAME_MAX),
+      subtitle: clampStr(product.subtitle, BLUEPRINT_LIMITS.SUBTITLE_MAX),
+      category: clampStr(product.category, 50),
+      description: clampStr(product.description, BLUEPRINT_LIMITS.DESCRIPTION_MAX),
+      pricePerKg: product.pricePerKg,
+      unitLabel,
+      origin: clampStr(product.origin, 80),
+      marblingGrade: clampStr(product.marblingGrade, 40),
+      imageUrl: clampStr(product.imageUrl || resolveFallbackImage(product.id), 500),
+      inStock: product.stockKg > 0,
+      hidePriceWhenOutOfStock: Boolean(product.hidePriceWhenOutOfStock),
+      featured: product.featured,
+      published: active,
+      updatedByUid: actor.uid,
+      updatedAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `products/${product.id}`);
+  }
+}
+
+export async function updateProductHidePriceWhenOutOfStock(params: {
+  product: Product;
+  hidePriceWhenOutOfStock: boolean;
+  actor: ActivePartnerActor;
+}): Promise<void> {
+  const { product, hidePriceWhenOutOfStock, actor } = params;
+  const unitLabel = normalizePricingUnit(product.unitLabel);
+
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'products', product.id), {
+      hidePriceWhenOutOfStock,
+      updatedByUid: actor.uid,
+      updatedByName: clampStr(actor.name, BLUEPRINT_LIMITS.NAME_MAX),
+      updatedAt: serverTimestamp(),
+    });
+
+    batch.set(doc(db, 'publicCatalog', product.id), {
+      id: product.id,
+      storeId: STORE_ID,
+      name: clampStr(product.name, BLUEPRINT_LIMITS.NAME_MAX),
+      subtitle: clampStr(product.subtitle, BLUEPRINT_LIMITS.SUBTITLE_MAX),
+      category: clampStr(product.category, 50),
+      description: clampStr(product.description, BLUEPRINT_LIMITS.DESCRIPTION_MAX),
+      pricePerKg: product.pricePerKg,
+      unitLabel,
+      origin: clampStr(product.origin, 80),
+      marblingGrade: clampStr(product.marblingGrade, 40),
+      imageUrl: clampStr(product.imageUrl || resolveFallbackImage(product.id), 500),
+      inStock: product.stockKg > 0,
+      hidePriceWhenOutOfStock,
       featured: product.featured,
       published: product.active,
       updatedByUid: actor.uid,
@@ -1191,6 +1292,7 @@ export async function syncDefaultPackagePricingIfOldSeed(
           500
         ),
         inStock: item.product.stockKg > 0,
+        hidePriceWhenOutOfStock: Boolean(item.product.hidePriceWhenOutOfStock),
         featured: item.product.featured,
         published: item.product.active,
         updatedByUid: actor.uid,
@@ -1736,6 +1838,7 @@ export async function approveAndFulfillStoreOrder(params: {
             500
           ),
           inStock: newStock > 0,
+          hidePriceWhenOutOfStock: Boolean(matchedProduct.hidePriceWhenOutOfStock),
           featured: matchedProduct.featured,
           published: matchedProduct.active,
           updatedByUid: actor.uid,

@@ -97,8 +97,10 @@ export function buildCustomerOfferSuggestion(
   customerFeedbacks: CustomerFeedback[]
 ): CrmOfferSuggestion | null {
   const activeProducts = products.filter((p) => p.active);
-  const inStockProducts = activeProducts.filter((p) => p.stockKg > 0);
-  const catalogPool = inStockProducts.length > 0 ? inStockProducts : activeProducts;
+  const pricedActive = activeProducts.filter((p) => p.pricePerKg > 0);
+  const poolBase = pricedActive.length > 0 ? pricedActive : activeProducts;
+  const inStockProducts = poolBase.filter((p) => p.stockKg > 0);
+  const catalogPool = inStockProducts.length > 0 ? inStockProducts : poolBase;
 
   if (catalogPool.length === 0) return null;
 
@@ -221,9 +223,11 @@ export function buildCustomerOfferSuggestion(
         ? `Reposição ${customer.segment}: ${favQtyText} de ${favoriteProduct.name}`
         : `Recompra ${favoriteProduct.name} (${favQtyText})`;
 
+    const priceSuffix = suggestedValue > 0 ? ` por ${formatBRL(suggestedValue)}` : '';
+    const singlePriceSuffix = suggestedValue > 0 ? ` (${formatBRL(suggestedValue)})` : '';
     const msg = hasSecondCut
-      ? `Olá ${firstName}, tudo bem? ${senderIntro}! Faz ${stats.daysSinceLastPurchase} dias desde seu último pedido de ${favoriteProduct.name} e acabou de chegar lote fresco na câmara fria. Se quiser aproveitar, consigo separar ${favQtyText} de ${favoriteProduct.name} + ${compOneText} de ${complementaryProduct.name} para completar o churrasco por ${formatBRL(suggestedValue)}. Posso reservar?`
-      : `Olá ${firstName}, tudo bem? ${senderIntro}! Notamos que seu último pedido de ${favoriteProduct.name} foi há ${stats.daysSinceLastPurchase} dias. Chegou remessa nova com marmoreio excelente — quer que a gente separe ${favQtyText} (${formatBRL(suggestedValue)}) para entrega?`;
+      ? `Olá ${firstName}, tudo bem? ${senderIntro}! Faz ${stats.daysSinceLastPurchase} dias desde seu último pedido de ${favoriteProduct.name} e acabou de chegar lote fresco na câmara fria. Se quiser aproveitar, consigo separar ${favQtyText} de ${favoriteProduct.name} + ${compOneText} de ${complementaryProduct.name} para completar o churrasco${priceSuffix}. Posso reservar?`
+      : `Olá ${firstName}, tudo bem? ${senderIntro}! Notamos que seu último pedido de ${favoriteProduct.name} foi há ${stats.daysSinceLastPurchase} dias. Chegou remessa nova com marmoreio excelente — quer que a gente separe ${favQtyText}${singlePriceSuffix} para entrega?`;
 
     return {
       id: `offer_${customer.id}_reactivation`,
@@ -277,7 +281,7 @@ export function buildCustomerOfferSuggestion(
       ? ` Vi também sua avaliação ${positiveFeedback.rating}/5 — obrigado pela confiança!`
       : '';
 
-    const msg = `Olá ${firstName}, tudo bem? ${senderIntro}!${feedbackNote} Como você já curte nosso ${favoriteProduct.name}, queremos sugerir experimentar também o ${complementaryProduct.name}, que está com marmoreio e capa de gordura impecáveis nesta semana. Monte seu combo com ${formatQuantityByUnit(comboBasePkgs, favoriteProduct.unitLabel)} de ${favoriteProduct.name} + ${formatQuantityByUnit(compQty, complementaryProduct.unitLabel)} de ${complementaryProduct.name} por ${formatBRL(suggestedValue)}. Vamos separar?`;
+    const msg = `Olá ${firstName}, tudo bem? ${senderIntro}!${feedbackNote} Como você já curte nosso ${favoriteProduct.name}, queremos sugerir experimentar também o ${complementaryProduct.name}, que está com marmoreio e capa de gordura impecáveis nesta semana. Monte seu combo com ${formatQuantityByUnit(comboBasePkgs, favoriteProduct.unitLabel)} de ${favoriteProduct.name} + ${formatQuantityByUnit(compQty, complementaryProduct.unitLabel)} de ${complementaryProduct.name}${suggestedValue > 0 ? ` por ${formatBRL(suggestedValue)}` : ''}. Vamos separar?`;
 
     return {
       id: `offer_${customer.id}_cross_sell`,
@@ -359,8 +363,8 @@ export function buildCustomerOfferSuggestion(
       : `1º Pedido: ${primary.name} (${primaryQtyText})`;
 
     const msg = secondary
-      ? `Olá ${firstName}, tudo bem? ${senderIntro}! ${feedbackCutHint ? `Recebemos seu contato pela vitrine sobre ${feedbackCutHint} e ` : ''}preparamos uma sugestão de Kit Inicial com ${primaryQtyText} de ${primary.name} + ${secondaryQtyText} de ${secondary.name} por ${formatBRL(suggestedValue)}. Quer garantir para o próximo churrasco?`
-      : `Olá ${firstName}, tudo bem? ${senderIntro}! Temos lote novo de ${primary.name} selecionado na câmara fria por ${formatBRL(primary.pricePerKg)}/${getUnitSuffix(primary.unitLabel)}. Posso separar ${primaryQtyText} (${formatBRL(suggestedValue)}) para seu primeiro pedido?`;
+      ? `Olá ${firstName}, tudo bem? ${senderIntro}! ${feedbackCutHint ? `Recebemos seu contato pela vitrine sobre ${feedbackCutHint} e ` : ''}preparamos uma sugestão de Kit Inicial com ${primaryQtyText} de ${primary.name} + ${secondaryQtyText} de ${secondary.name}${suggestedValue > 0 ? ` por ${formatBRL(suggestedValue)}` : ''}. Quer garantir para o próximo churrasco?`
+      : `Olá ${firstName}, tudo bem? ${senderIntro}! Temos lote novo de ${primary.name} selecionado na câmara fria${primary.pricePerKg > 0 ? ` por ${formatBRL(primary.pricePerKg)}/${getUnitSuffix(primary.unitLabel)}` : ''}. Posso separar ${primaryQtyText}${suggestedValue > 0 ? ` (${formatBRL(suggestedValue)})` : ''} para seu primeiro pedido?`;
 
     return {
       id: `offer_${customer.id}_first_order`,
@@ -426,7 +430,7 @@ export function buildCustomerOfferSuggestion(
     0
   );
 
-  const msg = `Olá ${firstName}, tudo bem? ${senderIntro}! Como você já é cliente da casa, separamos prioridade no lote novo para seu próximo pedido: ${recommendedProducts.map((r) => `${formatQuantityByUnit(r.packages, r.unitLabel)} de ${r.name}`).join(' + ')} (total ${formatBRL(suggestedValue)}). Quer que eu deixe reservado para você?`;
+  const msg = `Olá ${firstName}, tudo bem? ${senderIntro}! Como você já é cliente da casa, separamos prioridade no lote novo para seu próximo pedido: ${recommendedProducts.map((r) => `${formatQuantityByUnit(r.packages, r.unitLabel)} de ${r.name}`).join(' + ')}${suggestedValue > 0 ? ` (total ${formatBRL(suggestedValue)})` : ''}. Quer que eu deixe reservado para você?`;
 
   const crmTotalText =
     stats.productBreakdown.length > 0

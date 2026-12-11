@@ -584,7 +584,7 @@ export function OrdersAndPreOrdersPanel({
 
                   <div className="text-left sm:text-right shrink-0">
                     <p className="font-mono-tabular text-lg font-bold text-stone-900 dark:text-stone-50">
-                      {formatBRL(order.estimatedTotal)}
+                      {order.estimatedTotal > 0 ? formatBRL(order.estimatedTotal) : 'Sob consulta'}
                     </p>
                     <p className="font-mono-tabular text-xs text-stone-500 dark:text-stone-400">
                       {formatOrderHeaderVolume(order)} · {getPaymentMethodLabel(effectivePayment)}
@@ -605,10 +605,18 @@ export function OrdersAndPreOrdersPanel({
                         {formatQuantityByUnit(item.quantityKg, itemUnit)} de {item.productName}
                       </span>
                       <span className="font-mono-tabular text-stone-600 dark:text-stone-300 shrink-0">
-                        {formatBRL(item.unitPricePerKg)}/{getUnitShortSuffix(itemUnit)} ·{' '}
-                        <strong className="text-stone-900 dark:text-stone-100">
-                          {formatBRL(item.lineTotal)}
-                        </strong>
+                        {item.unitPricePerKg > 0 ? (
+                          <>
+                            {formatBRL(item.unitPricePerKg)}/{getUnitShortSuffix(itemUnit)} ·{' '}
+                            <strong className="text-stone-900 dark:text-stone-100">
+                              {formatBRL(item.lineTotal)}
+                            </strong>
+                          </>
+                        ) : (
+                          <strong className="text-amber-700 dark:text-amber-400">
+                            Sob consulta
+                          </strong>
+                        )}
                       </span>
                     </div>
                     );

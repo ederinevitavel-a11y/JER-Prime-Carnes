@@ -365,7 +365,9 @@ export function QuickExitAndSalesView({
                           {product.name}
                         </p>
                         <p className="font-mono-tabular text-xs text-stone-700 dark:text-stone-300 mt-0.5">
-                          {formatBRL(product.pricePerKg)} / {getUnitSuffix(product.unitLabel)}
+                          {product.pricePerKg > 0
+                            ? `${formatBRL(product.pricePerKg)} / ${getUnitSuffix(product.unitLabel)}`
+                            : 'Sem preço definido'}
                         </p>
                         <p
                           className={`font-mono-tabular text-[11px] mt-0.5 ${
@@ -428,7 +430,11 @@ export function QuickExitAndSalesView({
                         type="number"
                         step="0.10"
                         min="0.10"
-                        placeholder={selectedProduct.pricePerKg.toFixed(2)}
+                        placeholder={
+                          selectedProduct.pricePerKg > 0
+                            ? selectedProduct.pricePerKg.toFixed(2)
+                            : 'Informe o valor'
+                        }
                         value={customPriceStr}
                         onChange={(e) => setCustomPriceStr(e.target.value)}
                         className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-stone-900 dark:text-stone-100 font-mono-tabular text-sm focus:outline-none focus:ring-2 focus:ring-red-800"

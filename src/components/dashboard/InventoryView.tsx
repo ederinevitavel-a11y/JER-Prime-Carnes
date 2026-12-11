@@ -2,6 +2,8 @@ import { useState } from 'react';
 import {
   AlertTriangle,
   Edit3,
+  Eye,
+  EyeOff,
   PackagePlus,
   Plus,
   SlidersHorizontal,
@@ -12,6 +14,7 @@ import {
   formatPercent,
   formatQuantityByUnit,
   getUnitSuffix,
+  isCatalogPriceHidden,
   normalizePricingUnit,
   PRICING_UNIT_OPTIONS,
   resolveFallbackImage,
@@ -20,7 +23,9 @@ import {
   addStockEntry,
   recordManualAdjustment,
   saveProductCatalog,
+  updateProductHidePriceWhenOutOfStock,
   updateProductPricingUnit,
+  updateProductStorefrontVisibility,
   type ActivePartnerActor,
 } from '../../services/firestoreService';
 import type { PricingUnit, Product, StockNotification } from '../../types';
@@ -69,10 +74,13 @@ export function InventoryView({
     batchCode: '',
     featured: true,
     active: true,
+    hidePriceWhenOutOfStock: false,
   });
 
   const [saving, setSaving] = useState(false);
   const [updatingUnitId, setUpdatingUnitId] = useState<string | null>(null);
+  const [updatingVisibilityId, setUpdatingVisibilityId] = useState<string | null>(null);
+  const [updatingHidePriceId, setUpdatingHidePriceId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const openNotifications = notifications.filter((n) => n.status !== 'resolved');
@@ -97,6 +105,7 @@ export function InventoryView({
       batchCode: `LOT-${new Date().getFullYear()}`,
       featured: true,
       active: true,
+      hidePriceWhenOutOfStock: false,
     });
     setErrorMsg(null);
     setEditModalOpen(true);
@@ -116,12 +125,13 @@ export function InventoryView({
       stockKg: String(product.stockKg),
       minStockKg: String(product.minStockKg),
       costPerKg: String(product.costPerKg),
-      pricePerKg: String(product.pricePerKg),
+      pricePerKg: product.pricePerKg > 0 ? String(product.pricePerKg) : '',
       unitLabel: normalizePricingUnit(product.unitLabel),
       supplier: product.supplier,
       batchCode: product.batchCode,
       featured: product.featured,
       active: product.active,
+      hidePriceWhenOutOfStock: Boolean(product.hidePriceWhenOutOfStock),
     });
     setErrorMsg(null);
     setEditModalOpen(true);
@@ -143,6 +153,50 @@ export function InventoryView({
       );
     } finally {
       setUpdatingUnitId(null);
+    }
+  };
+
+  const handleToggleVisibility = async (product: Product, nextActive: boolean) => {
+    if (product.active === nextActive) return;
+    setUpdatingVisibilityId(product.id);
+    setErrorMsg(null);
+    try {
+      await updateProductStorefrontVisibility({
+        product,
+        active: nextActive,
+        actor,
+      });
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Não foi possível atualizar a visibilidade na vitrine.'
+      );
+    } finally {
+      setUpdatingVisibilityId(null);
+    }
+  };
+
+  const handleToggleHidePrice = async (product: Product) => {
+    if (product.pricePerKg <= 0) {
+      openEditProductModal(product);
+      return;
+    }
+    const nextHide = !Boolean(product.hidePriceWhenOutOfStock);
+    setUpdatingHidePriceId(product.id);
+    setErrorMsg(null);
+    try {
+      await updateProductHidePriceWhenOutOfStock({
+        product,
+        hidePriceWhenOutOfStock: nextHide,
+        actor,
+      });
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Não foi possível atualizar a exibição do preço na vitrine.'
+      );
+    } finally {
+      setUpdatingHidePriceId(null);
     }
   };
 
@@ -208,12 +262,15 @@ export function InventoryView({
         stockKg: Number(formState.stockKg.replace(',', '.')) || 0,
         minStockKg: Number(formState.minStockKg.replace(',', '.')) || 0,
         costPerKg: Number(formState.costPerKg.replace(',', '.')) || 0,
-        pricePerKg: Number(formState.pricePerKg.replace(',', '.')) || 1,
+        pricePerKg: formState.pricePerKg.trim()
+          ? Math.max(0, Number(formState.pricePerKg.replace(',', '.')) || 0)
+          : 0,
         unitLabel: formState.unitLabel,
         supplier: formState.supplier,
         batchCode: formState.batchCode,
         featured: formState.featured,
         active: formState.active,
+        hidePriceWhenOutOfStock: formState.hidePriceWhenOutOfStock,
         actor,
       });
       setEditModalOpen(false);
@@ -334,9 +391,19 @@ export function InventoryView({
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs">
                       <span className="font-mono-tabular">
                         <span className="text-stone-400">Venda:</span>{' '}
-                        <strong className="text-stone-900 dark:text-stone-100">
-                          {formatBRL(product.pricePerKg)}/{getUnitSuffix(product.unitLabel)}
-                        </strong>
+                        {product.pricePerKg <= 0 ? (
+                          <strong className="text-amber-700 dark:text-amber-400">
+                            Sem preço (Sob consulta)
+                          </strong>
+                        ) : isCatalogPriceHidden(product) ? (
+                          <strong className="text-amber-700 dark:text-amber-400">
+                            Sob consulta · {formatBRL(product.pricePerKg)}/{getUnitSuffix(product.unitLabel)}
+                          </strong>
+                        ) : (
+                          <strong className="text-stone-900 dark:text-stone-100">
+                            {formatBRL(product.pricePerKg)}/{getUnitSuffix(product.unitLabel)}
+                          </strong>
+                        )}
                       </span>
                       <span className="font-mono-tabular">
                         <span className="text-stone-400">Custo:</span>{' '}
@@ -344,39 +411,87 @@ export function InventoryView({
                           {formatBRL(product.costPerKg)}/{getUnitSuffix(product.unitLabel)}
                         </span>
                       </span>
-                      <span className="font-mono-tabular text-emerald-700 dark:text-emerald-400 font-medium">
-                        Margem {formatPercent(marginPct)}
-                      </span>
+                      {product.pricePerKg > 0 && (
+                        <span className="font-mono-tabular text-emerald-700 dark:text-emerald-400 font-medium">
+                          Margem {formatPercent(marginPct)}
+                        </span>
+                      )}
                     </div>
 
-                    <div className="pt-1.5 flex flex-wrap items-center gap-2">
-                      <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
-                        Preço na vitrine:
-                      </span>
-                      <div
-                        className="inline-flex items-center p-0.5 rounded-lg bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700"
-                        role="group"
-                        aria-label={`Modo de cobrança na vitrine para ${product.name}`}
-                      >
-                        {PRICING_UNIT_OPTIONS.map((opt) => {
-                          const activeUnit = normalizePricingUnit(product.unitLabel) === opt.value;
-                          return (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              disabled={updatingUnitId === product.id}
-                              onClick={() => void handleQuickUnitChange(product, opt.value)}
-                              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                                activeUnit
-                                  ? 'bg-red-800 text-stone-50 shadow-xs'
-                                  : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-100'
-                              }`}
-                            >
-                              {opt.shortLabel}
-                            </button>
-                          );
-                        })}
+                    <div className="pt-1.5 flex flex-wrap items-center gap-x-3 gap-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                          Preço na vitrine:
+                        </span>
+                        <div
+                          className="inline-flex items-center p-0.5 rounded-lg bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700"
+                          role="group"
+                          aria-label={`Modo de cobrança na vitrine para ${product.name}`}
+                        >
+                          {PRICING_UNIT_OPTIONS.map((opt) => {
+                            const activeUnit = normalizePricingUnit(product.unitLabel) === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                disabled={updatingUnitId === product.id}
+                                onClick={() => void handleQuickUnitChange(product, opt.value)}
+                                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                                  activeUnit
+                                    ? 'bg-red-800 text-stone-50 shadow-xs'
+                                    : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-100'
+                                }`}
+                              >
+                                {opt.shortLabel}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
+
+                      <button
+                        type="button"
+                        disabled={updatingVisibilityId === product.id}
+                        onClick={() => void handleToggleVisibility(product, !product.active)}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                          product.active
+                            ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/70'
+                            : 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/70'
+                        }`}
+                      >
+                        {product.active ? (
+                          <>
+                            <Eye className="w-3.5 h-3.5 shrink-0" />
+                            Na vitrine
+                          </>
+                        ) : (
+                          <>
+                            <EyeOff className="w-3.5 h-3.5 shrink-0" />
+                            Oculto · Voltar para a vitrine
+                          </>
+                        )}
+                      </button>
+
+                      {(product.stockKg <= 0 || product.hidePriceWhenOutOfStock || product.pricePerKg <= 0) && (
+                        <button
+                          type="button"
+                          disabled={updatingHidePriceId === product.id}
+                          onClick={() => void handleToggleHidePrice(product)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                            isCatalogPriceHidden(product)
+                              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/70'
+                              : 'bg-stone-100 dark:bg-stone-800 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700'
+                          }`}
+                        >
+                          {product.pricePerKg <= 0
+                            ? 'Definir preço'
+                            : isCatalogPriceHidden(product)
+                              ? 'Preço oculto (sem estoque)'
+                              : product.hidePriceWhenOutOfStock
+                                ? 'Oculta preço ao zerar'
+                                : 'Ocultar preço sem estoque'}
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -761,12 +876,22 @@ export function InventoryView({
                 <div>
                   <label className="block text-xs font-medium text-stone-600 dark:text-stone-300 mb-1">
                     Preço de Venda (R$/{getUnitSuffix(formState.unitLabel)})
+                    {(formState.hidePriceWhenOutOfStock ||
+                      (Number(formState.stockKg.replace(',', '.')) || 0) <= 0) && (
+                      <span className="ml-1 text-[11px] font-normal text-stone-400">
+                        (opcional sem estoque)
+                      </span>
+                    )}
                   </label>
                   <input
                     type="number"
                     step="0.10"
-                    min="0.10"
-                    required
+                    min="0"
+                    required={
+                      !formState.hidePriceWhenOutOfStock &&
+                      (Number(formState.stockKg.replace(',', '.')) || 0) > 0
+                    }
+                    placeholder="Deixe vazio ou 0 para Sob consulta"
                     value={formState.pricePerKg}
                     onChange={(e) => setFormState({ ...formState, pricePerKg: e.target.value })}
                     className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-stone-900 dark:text-stone-100 font-mono-tabular text-sm"
@@ -868,9 +993,9 @@ export function InventoryView({
                     URL da Imagem (opcional)
                   </label>
                   <input
-                    type="url"
+                    type="text"
                     maxLength={500}
-                    placeholder="https://..."
+                    placeholder="https://... ou caminho interno"
                     value={formState.imageUrl}
                     onChange={(e) => setFormState({ ...formState, imageUrl: e.target.value })}
                     className="w-full min-h-[44px] sm:min-h-0 px-3 py-2 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-stone-900 dark:text-stone-100 text-sm"
@@ -909,6 +1034,17 @@ export function InventoryView({
                     className="w-4 h-4 accent-red-800"
                   />
                   Destacar na página inicial
+                </label>
+                <label className="inline-flex items-center gap-2 py-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={formState.hidePriceWhenOutOfStock}
+                    onChange={(e) =>
+                      setFormState({ ...formState, hidePriceWhenOutOfStock: e.target.checked })
+                    }
+                    className="w-4 h-4 accent-red-800"
+                  />
+                  Sem preço quando não houver estoque (exibir &ldquo;Sob consulta&rdquo;)
                 </label>
               </div>
 
