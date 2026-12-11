@@ -22,8 +22,10 @@ import {
 import {
   BRAND_LOGO_URL,
   formatBRL,
-  formatKg,
+  formatQuantityByUnit,
+  getUnitSuffix,
   HERO_BANNER_IMAGE,
+  normalizePricingUnit,
   PAYMENT_METHOD_LABELS,
   PRODUCT_IMAGES,
   resolveFallbackImage,
@@ -169,8 +171,21 @@ export function PublicStorefrontLogin({
     totalText: string;
   } | null>(null);
 
-  const recommendedPackages = Math.max(1, Math.ceil(guests / 2));
+  const selectedCutUnit = normalizePricingUnit(selectedCut?.unitLabel);
+  const recommendedPackages =
+    selectedCutUnit === 'kg'
+      ? Math.max(0.5, Math.round(guests * 0.4 * 2) / 2)
+      : Math.max(1, Math.ceil(guests / 2));
   const estimatedPrice = selectedCut ? recommendedPackages * selectedCut.pricePerKg : 0;
+
+  const catalogPricingSummary = useMemo(() => {
+    if (catalog.length === 0) return 'Preço por Pacote';
+    const units = new Set(catalog.map((c) => normalizePricingUnit(c.unitLabel)));
+    if (units.size === 1) {
+      return units.has('kg') ? 'Preço por Quilo (kg)' : 'Preço por Pacote';
+    }
+    return 'Preço por Quilo ou Pacote';
+  }, [catalog]);
 
   const bagItems = useMemo(() => {
     return catalog
@@ -186,10 +201,22 @@ export function PublicStorefrontLogin({
     (sum, entry) => sum + entry.qty * entry.item.pricePerKg,
     0
   );
+  const bagSummaryLabel = useMemo(() => {
+    if (bagItems.length === 0) return '0 cortes';
+    const units = new Set(bagItems.map(({ item }) => normalizePricingUnit(item.unitLabel)));
+    if (units.size === 1) {
+      const onlyUnit = units.has('kg') ? 'kg' : 'pacote';
+      return formatQuantityByUnit(bagTotalPackages, onlyUnit);
+    }
+    return `${bagItems.length} ${bagItems.length === 1 ? 'corte' : 'cortes'}`;
+  }, [bagItems, bagTotalPackages]);
 
   const updateBagQty = (productId: string, delta: number) => {
     setBagQuantities((prev) => {
-      const nextVal = Math.max(0, (prev[productId] || 0) + delta);
+      const nextVal = Math.max(
+        0,
+        Math.round(((prev[productId] || 0) + delta) * 100) / 100
+      );
       const copy = { ...prev };
       if (nextVal === 0) {
         delete copy[productId];
@@ -205,9 +232,9 @@ export function PublicStorefrontLogin({
 
   const buildModalInquiryText = (partnerName?: string) => {
     if (!selectedCut) return '';
-    const unit = selectedCut.unitLabel || 'pacote';
+    const unit = getUnitSuffix(selectedCut.unitLabel);
     const greeting = partnerName ? `Olá, ${partnerName}! ` : 'Olá, equipe JER PRIME CARNES! ';
-    return `${greeting}Gostaria de pedir ${formatKg(recommendedPackages)} de ${selectedCut.name} (${formatBRL(selectedCut.pricePerKg)}/${unit} · total estimado ${formatBRL(estimatedPrice)}) para aproximadamente ${guests} pessoas.`;
+    return `${greeting}Gostaria de pedir ${formatQuantityByUnit(recommendedPackages, selectedCut.unitLabel)} de ${selectedCut.name} (${formatBRL(selectedCut.pricePerKg)}/${unit} · total estimado ${formatBRL(estimatedPrice)}) para aproximadamente ${guests} pessoas.`;
   };
 
   const buildFullBagText = (partnerName?: string, orderCodeOverride?: string) => {
@@ -224,9 +251,9 @@ export function PublicStorefrontLogin({
     const notesLine = orderNotes.trim() ? `\nObs: ${orderNotes.trim()}` : '';
     const lines = bagItems.map(
       ({ item, qty }) =>
-        `- ${formatKg(qty)} de ${item.name} (${formatBRL(item.pricePerKg)}/${item.unitLabel || 'pacote'} = ${formatBRL(qty * item.pricePerKg)})`
+        `- ${formatQuantityByUnit(qty, item.unitLabel)} de ${item.name} (${formatBRL(item.pricePerKg)}/${getUnitSuffix(item.unitLabel)} = ${formatBRL(qty * item.pricePerKg)})`
     );
-    return `${greeting}Gostaria de fechar o seguinte pedido${codeTag} na JER PRIME CARNES:\n${lines.join('\n')}\nTotal estimado: ${formatBRL(bagTotalPrice)} (${formatKg(bagTotalPackages)}).${clientLine}${paymentLine}${deliveryLine}${notesLine}`;
+    return `${greeting}Gostaria de fechar o seguinte pedido${codeTag} na JER PRIME CARNES:\n${lines.join('\n')}\nTotal estimado: ${formatBRL(bagTotalPrice)} (${bagSummaryLabel}).${clientLine}${paymentLine}${deliveryLine}${notesLine}`;
   };
 
   const handleSavePublicOrder = async (preferredPartner = ''): Promise<string | null> => {
@@ -247,6 +274,7 @@ export function PublicStorefrontLogin({
           productId: item.id,
           productName: item.name,
           quantityKg: qty,
+          unitLabel: normalizePricingUnit(item.unitLabel),
           unitPricePerKg: item.pricePerKg,
         })),
       });
@@ -254,7 +282,7 @@ export function PublicStorefrontLogin({
         orderCode: res.orderCode,
         customerName: orderCustomerName.trim(),
         itemsText: bagItems
-          .map(({ item, qty }) => `${formatKg(qty)} de ${item.name}`)
+          .map(({ item, qty }) => `${formatQuantityByUnit(qty, item.unitLabel)} de ${item.name}`)
           .join(' · '),
         totalText: formatBRL(bagTotalPrice),
       });
@@ -401,7 +429,7 @@ export function PublicStorefrontLogin({
                 Cortes nobres selecionados, prontos para o seu pedido.
               </h1>
               <p className="text-sm sm:text-base text-stone-300 leading-relaxed max-w-xl">
-                Escolha os pacotes abaixo, simule a quantidade ideal para o seu churrasco e envie o pedido pronto para nossa equipe.
+                Escolha seus cortes abaixo, simule a quantidade ideal para o seu churrasco e envie o pedido pronto para nossa equipe.
               </p>
             </div>
 
@@ -468,7 +496,7 @@ export function PublicStorefrontLogin({
                   href="#cortes"
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-stone-100 hover:text-amber-400 transition-colors whitespace-nowrap"
                 >
-                  Escolher pacotes
+                  Escolher cortes
                   <ArrowRight className="w-3.5 h-3.5" />
                 </a>
               </div>
@@ -485,7 +513,7 @@ export function PublicStorefrontLogin({
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-stone-800 pb-5">
           <div>
             <p className="text-xs font-medium tracking-widest text-amber-500/90 uppercase">
-              Catálogo Ativo · Preço por Pacote
+              Catálogo Ativo · {catalogPricingSummary}
             </p>
             <h2 className="font-display text-2xl sm:text-4xl font-semibold text-stone-50 mt-1">
               Escolha seus Cortes
@@ -493,7 +521,7 @@ export function PublicStorefrontLogin({
           </div>
           <div className="flex flex-col sm:items-end gap-1.5">
             <p className="text-xs sm:text-sm text-stone-400 max-w-md sm:text-right">
-              Adicione pacotes para montar seu resumo de pedido ou use o simulador de churrasco em cada corte.
+              Adicione os cortes para montar seu resumo de pedido ou use o simulador de churrasco em cada item.
             </p>
             <button
               type="button"
@@ -598,25 +626,33 @@ export function PublicStorefrontLogin({
                       </button>
                     ) : (
                       <div className="inline-flex items-center justify-between sm:justify-center gap-1.5 bg-stone-900 border border-stone-700 rounded-lg p-1">
-                        <button
-                          type="button"
-                          onClick={() => updateBagQty(item.id, -1)}
-                          aria-label={`Remover 1 pacote de ${item.name}`}
-                          className="min-w-[44px] min-h-[40px] sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center rounded-md hover:bg-stone-800 text-stone-200 cursor-pointer"
-                        >
-                          <Minus className="w-3.5 h-3.5" />
-                        </button>
-                        <span className="font-mono-tabular text-xs font-semibold text-stone-50 px-2 whitespace-nowrap">
-                          {formatKg(qty)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => updateBagQty(item.id, 1)}
-                          aria-label={`Adicionar 1 pacote de ${item.name}`}
-                          className="min-w-[44px] min-h-[40px] sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center rounded-md bg-red-800 hover:bg-red-700 text-white cursor-pointer"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                        </button>
+                        {(() => {
+                          const isKgUnit = normalizePricingUnit(item.unitLabel) === 'kg';
+                          const stepQty = isKgUnit ? 0.5 : 1;
+                          return (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => updateBagQty(item.id, -stepQty)}
+                                aria-label={`Remover ${formatQuantityByUnit(stepQty, item.unitLabel)} de ${item.name}`}
+                                className="min-w-[44px] min-h-[40px] sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center rounded-md hover:bg-stone-800 text-stone-200 cursor-pointer"
+                              >
+                                <Minus className="w-3.5 h-3.5" />
+                              </button>
+                              <span className="font-mono-tabular text-xs font-semibold text-stone-50 px-2 whitespace-nowrap">
+                                {formatQuantityByUnit(qty, item.unitLabel)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => updateBagQty(item.id, stepQty)}
+                                aria-label={`Adicionar ${formatQuantityByUnit(stepQty, item.unitLabel)} de ${item.name}`}
+                                className="min-w-[44px] min-h-[40px] sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center rounded-md bg-red-800 hover:bg-red-700 text-white cursor-pointer"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          );
+                        })()}
                       </div>
                     )}
                   </div>
@@ -626,20 +662,20 @@ export function PublicStorefrontLogin({
           })}
         </div>
 
-        {/* Direct Inquiry Summary Bar when visitor selects packages */}
+        {/* Direct Inquiry Summary Bar when visitor selects cuts */}
         {bagItems.length > 0 && (
           <div className="bg-[#151311] border border-red-800/60 rounded-2xl p-5 sm:p-6 space-y-5">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div className="space-y-1.5">
                 <div className="flex items-center gap-2 text-xs font-medium text-amber-400">
                   <ShoppingBag className="w-4 h-4" />
-                  <span>Resumo do seu Pedido ({formatKg(bagTotalPackages)})</span>
+                  <span>Resumo do seu Pedido ({bagSummaryLabel})</span>
                 </div>
                 <p className="text-sm text-stone-200">
                   {bagItems
                     .map(
                       ({ item, qty }) =>
-                        `${formatKg(qty)} de ${item.name} (${formatBRL(qty * item.pricePerKg)})`
+                        `${formatQuantityByUnit(qty, item.unitLabel)} de ${item.name} (${formatBRL(qty * item.pricePerKg)})`
                     )
                     .join(' · ')}
                 </p>
@@ -867,9 +903,9 @@ export function PublicStorefrontLogin({
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 sm:gap-8">
             <div className="space-y-1.5">
               <p className="font-mono-tabular text-xs font-semibold text-amber-500">01.</p>
-              <h3 className="text-base font-semibold text-stone-100">Escolha os pacotes</h3>
+              <h3 className="text-base font-semibold text-stone-100">Escolha os cortes</h3>
               <p className="text-sm text-stone-400 leading-relaxed">
-                Adicione quantos pacotes desejar de Picanha Black e Contrafilé 1953 ou simule pelo número de convidados.
+                Adicione a quantidade desejada de Picanha Black e Contrafilé 1953 ou simule pelo número de convidados.
               </p>
             </div>
             <div className="space-y-1.5">
@@ -973,7 +1009,9 @@ export function PublicStorefrontLogin({
           <span className="text-[10px] font-medium leading-none">Cortes</span>
           {bagTotalPackages > 0 && (
             <span className="font-mono-tabular absolute top-1 right-2.5 min-w-[16px] h-4 px-1 rounded-full bg-red-700 text-white text-[9px] font-bold flex items-center justify-center leading-none">
-              {bagTotalPackages}
+              {Number.isInteger(bagTotalPackages)
+                ? bagTotalPackages
+                : bagTotalPackages.toFixed(1)}
             </span>
           )}
         </a>
@@ -1068,7 +1106,7 @@ export function PublicStorefrontLogin({
                     <div className="flex items-center justify-between gap-2 text-xs text-stone-300 mb-2">
                       <span>Simulador de Churrasco ({guests} pessoas)</span>
                       <span className="font-mono-tabular font-semibold text-amber-400 whitespace-nowrap">
-                        ~ {formatKg(recommendedPackages)}
+                        ~ {formatQuantityByUnit(recommendedPackages, selectedCut.unitLabel)}
                       </span>
                     </div>
                     <input
@@ -1099,7 +1137,7 @@ export function PublicStorefrontLogin({
                       className="flex-1 inline-flex items-center justify-center gap-2 px-4 min-h-[44px] py-2.5 rounded-lg bg-red-800 hover:bg-red-700 text-stone-50 text-xs font-semibold transition-colors cursor-pointer"
                     >
                       <Plus className="w-4 h-4" />
-                      Adicionar {formatKg(recommendedPackages)}
+                      Adicionar {formatQuantityByUnit(recommendedPackages, selectedCut.unitLabel)}
                     </button>
                     <button
                       type="button"
@@ -1246,7 +1284,10 @@ export function PublicStorefrontLogin({
                           {formatBRL(
                             catalog.find((c) => c.id === 'picanha_black')?.pricePerKg ?? 42
                           )}
-                          <span className="text-xs font-normal text-stone-400"> / pacote</span>
+                          <span className="text-xs font-normal text-stone-400">
+                            {' '}
+                            / {getUnitSuffix(catalog.find((c) => c.id === 'picanha_black')?.unitLabel)}
+                          </span>
                         </span>
                         <button
                           type="button"
@@ -1332,7 +1373,10 @@ export function PublicStorefrontLogin({
                           {formatBRL(
                             catalog.find((c) => c.id === 'contrafile_1953')?.pricePerKg ?? 28
                           )}
-                          <span className="text-xs font-normal text-stone-400"> / pacote</span>
+                          <span className="text-xs font-normal text-stone-400">
+                            {' '}
+                            / {getUnitSuffix(catalog.find((c) => c.id === 'contrafile_1953')?.unitLabel)}
+                          </span>
                         </span>
                         <button
                           type="button"
@@ -1427,9 +1471,9 @@ export function PublicStorefrontLogin({
                       </p>
                     </div>
                     <div>
-                      <p className="font-semibold text-stone-100 mb-1">Cálculo Rápido de Pacotes</p>
+                      <p className="font-semibold text-stone-100 mb-1">Cálculo Rápido de Quantidade</p>
                       <p>
-                        Considere em média <strong>1 pacote para cada 2 adultos</strong> quando houver acompanhamentos (pão de alho, farofa, arroz e saladas), ou <strong>1 pacote por pessoa</strong> para degustação focada em carnes.
+                        Considere em média <strong>400 g a 500 g por pessoa</strong> (ou 1 pacote para cada 2 adultos) quando houver acompanhamentos, e ajuste para mais em degustações focadas em carnes.
                       </p>
                     </div>
                   </div>
@@ -1438,7 +1482,7 @@ export function PublicStorefrontLogin({
 
               <div className="pt-4 border-t border-stone-800 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
                 <p className="text-xs text-stone-400">
-                  Dica: adicione seus pacotes na vitrine e copie o resumo pronto do pedido.
+                  Dica: adicione os cortes na vitrine e copie o resumo pronto do pedido.
                 </p>
                 <a
                   href="#cortes"

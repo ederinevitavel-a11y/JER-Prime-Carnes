@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { formatBRL, formatKg } from '../constants/catalogDefaults';
+import { formatBRL, formatQuantityByUnit } from '../constants/catalogDefaults';
 import type { StoreOrder } from '../types';
 
 const STORAGE_KEY = 'jer_prime_order_alerts_enabled';
@@ -150,7 +150,12 @@ export function useOrderPushAlerts(orders: StoreOrder[], dataLoading: boolean) {
           ? 'Novo Pedido na Vitrine · JER PRIME'
           : 'Nova Encomenda Registrada · JER PRIME';
       const summary =
-        order.itemsSummary || `${formatKg(order.totalPackages)} selecionados`;
+        order.itemsSummary ||
+        (order.items.length > 0
+          ? order.items
+              .map((i) => `${formatQuantityByUnit(i.quantityKg, i.unitLabel)} ${i.productName}`)
+              .join(' + ')
+          : `${formatQuantityByUnit(order.totalPackages, 'pacote')} selecionados`);
       const body = `${order.orderCode} · ${order.customerName}\n${summary} (${formatBRL(order.estimatedTotal)})`;
       void dispatchNativeNotification(originTitle, body, `order-${order.id}`);
     }

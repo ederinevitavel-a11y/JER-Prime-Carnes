@@ -388,6 +388,7 @@ export function DashboardLayout({
         open={notificationsOpen}
         onClose={() => setNotificationsOpen(false)}
         notifications={notifications}
+        products={products}
         actor={actor}
         onGoToInventory={handleSelectTab}
         orderAlerts={{

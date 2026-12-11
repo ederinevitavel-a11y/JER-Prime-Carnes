@@ -14,10 +14,13 @@ import {
 } from 'lucide-react';
 import {
   formatBRL,
-  formatKg,
+  formatQuantityByUnit,
   getPaymentMethodLabel,
+  getUnitShortSuffix,
   normalizeActivePaymentMethod,
+  normalizePricingUnit,
   PAYMENT_METHOD_LABELS,
+  PRICING_UNIT_OPTIONS,
   sanitizeId,
 } from '../../constants/catalogDefaults';
 import {
@@ -31,6 +34,7 @@ import type {
   Customer,
   OrderStatus,
   PaymentMethod,
+  PricingUnit,
   Product,
   StockNotification,
   StoreOrder,
@@ -108,6 +112,7 @@ export function OrdersAndPreOrdersPanel({
   );
   const [catalogProductId, setCatalogProductId] = useState<string>(products[0]?.id || '');
   const [customCutName, setCustomCutName] = useState('');
+  const [customUnitLabel, setCustomUnitLabel] = useState<PricingUnit>('pacote');
   const [itemQtyStr, setItemQtyStr] = useState('1');
   const [itemPriceStr, setItemPriceStr] = useState(
     products[0] ? String(products[0].pricePerKg) : ''
@@ -116,6 +121,44 @@ export function OrdersAndPreOrdersPanel({
   const [draftItems, setDraftItems] = useState<StoreOrderItem[]>([]);
   const [savingPreOrder, setSavingPreOrder] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
+
+  const productUnitMap = useMemo(() => {
+    const map = new Map<string, PricingUnit>();
+    for (const p of products) {
+      map.set(p.id, normalizePricingUnit(p.unitLabel));
+    }
+    return map;
+  }, [products]);
+
+  const selectedCatalogProduct = useMemo(
+    () => products.find((p) => p.id === catalogProductId) || null,
+    [products, catalogProductId]
+  );
+
+  const activeModalUnit: PricingUnit =
+    itemMode === 'catalog'
+      ? normalizePricingUnit(selectedCatalogProduct?.unitLabel)
+      : customUnitLabel;
+
+  const formatOrderHeaderVolume = (order: StoreOrder): string => {
+    let kgSum = 0;
+    let pkgSum = 0;
+    for (const item of order.items) {
+      const unit = item.unitLabel || productUnitMap.get(item.productId);
+      if (normalizePricingUnit(unit) === 'kg') {
+        kgSum += item.quantityKg;
+      } else {
+        pkgSum += item.quantityKg;
+      }
+    }
+    if (kgSum > 0 && pkgSum > 0) {
+      return `${formatQuantityByUnit(pkgSum, 'pacote')} + ${formatQuantityByUnit(kgSum, 'kg')}`;
+    }
+    if (kgSum > 0) {
+      return formatQuantityByUnit(kgSum, 'kg');
+    }
+    return formatQuantityByUnit(pkgSum || order.totalPackages, 'pacote');
+  };
 
   const openNotifications = useMemo(
     () => notifications.filter((n) => n.status !== 'resolved'),
@@ -170,6 +213,7 @@ export function OrdersAndPreOrdersPanel({
     setItemMode(firstProd ? 'catalog' : 'custom');
     setCatalogProductId(firstProd?.id || '');
     setCustomCutName('');
+    setCustomUnitLabel('pacote');
     setItemQtyStr('1');
     setItemPriceStr(firstProd ? String(firstProd.pricePerKg) : '');
     setItemCostStr('');
@@ -213,6 +257,7 @@ export function OrdersAndPreOrdersPanel({
           quantityKg: qty,
           unitPricePerKg: effectivePrice,
           unitCostPerKg: prod.costPerKg,
+          unitLabel: normalizePricingUnit(prod.unitLabel),
           lineTotal: Math.round(qty * effectivePrice * 100) / 100,
         },
       ]);
@@ -234,6 +279,7 @@ export function OrdersAndPreOrdersPanel({
           quantityKg: qty,
           unitPricePerKg: price,
           unitCostPerKg: Math.max(0, cost),
+          unitLabel: customUnitLabel,
           lineTotal: Math.round(qty * price * 100) / 100,
         },
       ]);
@@ -354,7 +400,9 @@ export function OrdersAndPreOrdersPanel({
           (p) => p.name.toLowerCase().trim() === item.productName.toLowerCase().trim()
         );
       if (prod && prod.stockKg < item.quantityKg) {
-        missing.push(`${prod.name} (saldo: ${prod.stockKg})`);
+        missing.push(
+          `${prod.name} (saldo: ${formatQuantityByUnit(prod.stockKg, prod.unitLabel)})`
+        );
       }
     }
     return missing;
@@ -539,29 +587,32 @@ export function OrdersAndPreOrdersPanel({
                       {formatBRL(order.estimatedTotal)}
                     </p>
                     <p className="font-mono-tabular text-xs text-stone-500 dark:text-stone-400">
-                      {formatKg(order.totalPackages)} · {getPaymentMethodLabel(effectivePayment)}
+                      {formatOrderHeaderVolume(order)} · {getPaymentMethodLabel(effectivePayment)}
                     </p>
                   </div>
                 </div>
 
                 {/* Items table/list */}
                 <div className="border-t border-b border-stone-100 dark:border-stone-800 py-3 space-y-2">
-                  {order.items.map((item, idx) => (
+                  {order.items.map((item, idx) => {
+                    const itemUnit = item.unitLabel || productUnitMap.get(item.productId);
+                    return (
                     <div
                       key={`${order.id}-item-${idx}`}
                       className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs"
                     >
                       <span className="text-stone-800 dark:text-stone-200 font-medium break-words">
-                        {formatKg(item.quantityKg)} de {item.productName}
+                        {formatQuantityByUnit(item.quantityKg, itemUnit)} de {item.productName}
                       </span>
                       <span className="font-mono-tabular text-stone-600 dark:text-stone-300 shrink-0">
-                        {formatBRL(item.unitPricePerKg)}/pct ·{' '}
+                        {formatBRL(item.unitPricePerKg)}/{getUnitShortSuffix(itemUnit)} ·{' '}
                         <strong className="text-stone-900 dark:text-stone-100">
                           {formatBRL(item.lineTotal)}
                         </strong>
                       </span>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 {/* Metadata: Delivery Date, Partner, Notes, Stock check */}
@@ -844,7 +895,7 @@ export function OrdersAndPreOrdersPanel({
                       >
                         {products.map((p) => (
                           <option key={p.id} value={p.id}>
-                            {p.name} (saldo: {p.stockKg})
+                            {p.name} (saldo: {formatQuantityByUnit(p.stockKg, p.unitLabel)})
                           </option>
                         ))}
                       </select>
@@ -862,12 +913,12 @@ export function OrdersAndPreOrdersPanel({
 
                   <div className="sm:col-span-2">
                     <label className="block text-[11px] text-stone-500 dark:text-stone-400 mb-1">
-                      Qtd (pct)
+                      Qtd ({getUnitShortSuffix(activeModalUnit)})
                     </label>
                     <input
                       type="number"
-                      min="1"
-                      step="1"
+                      min={activeModalUnit === 'kg' ? '0.1' : '1'}
+                      step={activeModalUnit === 'kg' ? '0.1' : '1'}
                       value={itemQtyStr}
                       onChange={(e) => setItemQtyStr(e.target.value)}
                       className="w-full min-h-[40px] px-2.5 py-2 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-stone-900 dark:text-stone-100 font-mono-tabular text-xs"
@@ -876,7 +927,7 @@ export function OrdersAndPreOrdersPanel({
 
                   <div className="sm:col-span-3">
                     <label className="block text-[11px] text-stone-500 dark:text-stone-400 mb-1">
-                      Valor Unit. (R$)
+                      Valor / {getUnitShortSuffix(activeModalUnit)} (R$)
                     </label>
                     <input
                       type="number"
@@ -901,19 +952,42 @@ export function OrdersAndPreOrdersPanel({
                 </div>
 
                 {itemMode === 'custom' && (
-                  <div className="sm:w-1/2">
-                    <label className="block text-[11px] text-stone-500 dark:text-stone-400 mb-1">
-                      Custo estimado por pacote (R$ — opcional, para cálculo de lucro)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      placeholder="0,00"
-                      value={itemCostStr}
-                      onChange={(e) => setItemCostStr(e.target.value)}
-                      className="w-full min-h-[38px] px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-stone-900 dark:text-stone-100 font-mono-tabular text-xs"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] text-stone-500 dark:text-stone-400 mb-1">
+                        Cobrança do corte especial
+                      </label>
+                      <div className="grid grid-cols-2 p-1 rounded-lg bg-stone-100 dark:bg-stone-800 text-xs">
+                        {PRICING_UNIT_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => setCustomUnitLabel(opt.value)}
+                            className={`min-h-[34px] rounded-md font-medium cursor-pointer transition-colors ${
+                              customUnitLabel === opt.value
+                                ? 'bg-white dark:bg-stone-900 text-stone-900 dark:text-stone-50 shadow-xs'
+                                : 'text-stone-600 dark:text-stone-300'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-stone-500 dark:text-stone-400 mb-1">
+                        Custo estimado por {activeModalUnit === 'kg' ? 'quilo (kg)' : 'pacote'} (R$ — opcional)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="0,00"
+                        value={itemCostStr}
+                        onChange={(e) => setItemCostStr(e.target.value)}
+                        className="w-full min-h-[40px] px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-stone-900 dark:text-stone-100 font-mono-tabular text-xs"
+                      />
+                    </div>
                   </div>
                 )}
 
@@ -925,7 +999,7 @@ export function OrdersAndPreOrdersPanel({
                         className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
                       >
                         <span className="font-medium text-stone-800 dark:text-stone-200 break-words min-w-0">
-                          {formatKg(item.quantityKg)} de {item.productName}
+                          {formatQuantityByUnit(item.quantityKg, item.unitLabel)} de {item.productName}
                         </span>
                         <div className="flex items-center gap-3 shrink-0 ml-auto">
                           <span className="font-mono-tabular text-stone-700 dark:text-stone-200 font-semibold">

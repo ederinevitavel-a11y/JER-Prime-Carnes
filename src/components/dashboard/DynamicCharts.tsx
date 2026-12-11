@@ -13,8 +13,14 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { formatBRL, formatKg, formatPercent } from '../../constants/catalogDefaults';
-import type { Product, Sale } from '../../types';
+import {
+  formatBRL,
+  formatPercent,
+  formatQuantityByUnit,
+  formatSplitVolume,
+  normalizePricingUnit,
+} from '../../constants/catalogDefaults';
+import type { PricingUnit, Product, Sale } from '../../types';
 
 export interface MonthlyChartPoint {
   key: string;
@@ -23,6 +29,8 @@ export interface MonthlyChartPoint {
   cost: number;
   profit: number;
   kg: number;
+  kgOnly?: number;
+  pkgOnly?: number;
 }
 
 type PeriodPreset = '7d' | '30d' | 'month' | 'monthly';
@@ -31,6 +39,7 @@ interface CutBreakdownItem {
   name: string;
   exits: number;
   revenue: number;
+  unitLabel?: PricingUnit;
 }
 
 interface PeriodChartPoint {
@@ -40,6 +49,8 @@ interface PeriodChartPoint {
   revenue: number;
   profit: number;
   exits: number;
+  exitsKg: number;
+  exitsPkg: number;
   ordersCount: number;
   cuts: CutBreakdownItem[];
 }
@@ -139,7 +150,7 @@ function PeriodChartTooltip({ active, payload }: PeriodTooltipProps) {
             Saídas
           </span>
           <span className="font-mono-tabular font-semibold text-red-800 dark:text-red-400">
-            {formatKg(point.exits)}
+            {formatSplitVolume(point.exitsKg, point.exitsPkg)}
           </span>
         </div>
       </div>
@@ -156,7 +167,7 @@ function PeriodChartTooltip({ active, payload }: PeriodTooltipProps) {
             >
               <span className="break-words">{cut.name}</span>
               <span className="font-mono-tabular whitespace-nowrap shrink-0">
-                {formatKg(cut.exits)} · {formatBRL(cut.revenue)}
+                {formatQuantityByUnit(cut.exits, cut.unitLabel)} · {formatBRL(cut.revenue)}
               </span>
             </div>
           ))}
@@ -179,6 +190,14 @@ export function NobleCutsPeriodRecharts({
 }) {
   const [period, setPeriod] = useState<PeriodPreset>('30d');
   const [selectedProductId, setSelectedProductId] = useState<string>('all');
+
+  const productUnitMap = useMemo(() => {
+    const map = new Map<string, PricingUnit>();
+    for (const p of products) {
+      map.set(p.id, normalizePricingUnit(p.unitLabel));
+    }
+    return map;
+  }, [products]);
 
   const cutOptions = useMemo(() => {
     const map = new Map<string, string>();
@@ -204,16 +223,29 @@ export function NobleCutsPeriodRecharts({
     const accumulateCuts = (items: Sale[]): CutBreakdownItem[] => {
       const cutMap = new Map<string, CutBreakdownItem>();
       for (const s of items) {
+        const unit = normalizePricingUnit(s.unitLabel || productUnitMap.get(s.productId));
         const prev = cutMap.get(s.productName) || {
           name: s.productName,
           exits: 0,
           revenue: 0,
+          unitLabel: unit,
         };
         prev.exits += s.quantityKg;
         prev.revenue += s.totalRevenue;
         cutMap.set(s.productName, prev);
       }
       return Array.from(cutMap.values()).sort((a, b) => b.revenue - a.revenue);
+    };
+
+    const splitTotals = (items: Sale[]) => {
+      let exitsKg = 0;
+      let exitsPkg = 0;
+      for (const s of items) {
+        const unit = normalizePricingUnit(s.unitLabel || productUnitMap.get(s.productId));
+        if (unit === 'kg') exitsKg += s.quantityKg;
+        else exitsPkg += s.quantityKg;
+      }
+      return { exitsKg, exitsPkg };
     };
 
     if (period === 'monthly') {
@@ -231,6 +263,7 @@ export function NobleCutsPeriodRecharts({
       const sortedMonths = Array.from(monthKeys).sort((a, b) => a.localeCompare(b));
       return sortedMonths.map((monthKey) => {
         const items = filteredSales.filter((s) => s.saleMonth === monthKey);
+        const { exitsKg, exitsPkg } = splitTotals(items);
         return {
           key: monthKey,
           label: formatMonthShort(monthKey),
@@ -238,6 +271,8 @@ export function NobleCutsPeriodRecharts({
           revenue: items.reduce((acc, s) => acc + s.totalRevenue, 0),
           profit: items.reduce((acc, s) => acc + s.profit, 0),
           exits: items.reduce((acc, s) => acc + s.quantityKg, 0),
+          exitsKg,
+          exitsPkg,
           ordersCount: items.length,
           cuts: accumulateCuts(items),
         };
@@ -261,6 +296,7 @@ export function NobleCutsPeriodRecharts({
       for (let day = 1; day <= daysInMonth; day += 1) {
         const iso = `${targetMonth}-${String(day).padStart(2, '0')}`;
         const items = salesByDay.get(iso) || [];
+        const { exitsKg, exitsPkg } = splitTotals(items);
         points.push({
           key: iso,
           label: String(day).padStart(2, '0'),
@@ -268,6 +304,8 @@ export function NobleCutsPeriodRecharts({
           revenue: items.reduce((acc, s) => acc + s.totalRevenue, 0),
           profit: items.reduce((acc, s) => acc + s.profit, 0),
           exits: items.reduce((acc, s) => acc + s.quantityKg, 0),
+          exitsKg,
+          exitsPkg,
           ordersCount: items.length,
           cuts: accumulateCuts(items),
         });
@@ -292,6 +330,7 @@ export function NobleCutsPeriodRecharts({
       d.setDate(today.getDate() - i);
       const iso = toIsoDate(d);
       const items = salesByDay.get(iso) || [];
+      const { exitsKg, exitsPkg } = splitTotals(items);
       points.push({
         key: iso,
         label: formatDayShort(iso),
@@ -299,12 +338,14 @@ export function NobleCutsPeriodRecharts({
         revenue: items.reduce((acc, s) => acc + s.totalRevenue, 0),
         profit: items.reduce((acc, s) => acc + s.profit, 0),
         exits: items.reduce((acc, s) => acc + s.quantityKg, 0),
+        exitsKg,
+        exitsPkg,
         ordersCount: items.length,
         cuts: accumulateCuts(items),
       });
     }
     return points;
-  }, [filteredSales, period, selectedMonth]);
+  }, [filteredSales, period, selectedMonth, productUnitMap]);
 
   const periodTotals = useMemo(() => {
     return chartSeries.reduce(
@@ -312,9 +353,11 @@ export function NobleCutsPeriodRecharts({
         revenue: acc.revenue + p.revenue,
         profit: acc.profit + p.profit,
         exits: acc.exits + p.exits,
+        exitsKg: acc.exitsKg + p.exitsKg,
+        exitsPkg: acc.exitsPkg + p.exitsPkg,
         ordersCount: acc.ordersCount + p.ordersCount,
       }),
-      { revenue: 0, profit: 0, exits: 0, ordersCount: 0 }
+      { revenue: 0, profit: 0, exits: 0, exitsKg: 0, exitsPkg: 0, ordersCount: 0 }
     );
   }, [chartSeries]);
 
@@ -337,7 +380,7 @@ export function NobleCutsPeriodRecharts({
             Faturamento e Saídas de Carnes Nobres por Período
           </h3>
           <p className="text-xs text-stone-500 dark:text-stone-400">
-            Acompanhamento integrado de receita bruta, lucro líquido e pacotes escoados
+            Acompanhamento integrado de receita bruta, lucro líquido e volume escoado
           </p>
         </div>
 
@@ -400,7 +443,7 @@ export function NobleCutsPeriodRecharts({
             <span className="w-3 h-0.5 bg-red-800 dark:bg-red-400 inline-block" />
             Saídas:{' '}
             <strong className="font-mono-tabular text-red-800 dark:text-red-400">
-              {formatKg(periodTotals.exits)}
+              {formatSplitVolume(periodTotals.exitsKg, periodTotals.exitsPkg)}
             </strong>
           </span>
         </div>
@@ -419,7 +462,7 @@ export function NobleCutsPeriodRecharts({
               Sem faturamento ou saídas neste período
             </p>
             <p className="text-xs text-stone-500 dark:text-stone-400 max-w-md">
-              Assim que os sócios registrarem vendas ou saídas rápidas, o gráfico exibirá a evolução de receita e pacotes por período.
+              Assim que os sócios registrarem vendas ou saídas rápidas, o gráfico exibirá a evolução de receita e volume por período.
             </p>
           </div>
           {onNavigateToSales && (
@@ -463,7 +506,7 @@ export function NobleCutsPeriodRecharts({
                 yAxisId="exits"
                 orientation="right"
                 allowDecimals={false}
-                tickFormatter={(v: number) => `${v}p`}
+                tickFormatter={(v: number) => `${v}`}
                 tick={{ fill: 'var(--chart-exits)', fontSize: 10 }}
                 tickLine={false}
                 axisLine={false}
@@ -493,7 +536,7 @@ export function NobleCutsPeriodRecharts({
                 yAxisId="exits"
                 type="monotone"
                 dataKey="exits"
-                name="Saídas (pacotes)"
+                name="Volume de Saídas"
                 stroke="var(--chart-exits)"
                 strokeWidth={2.5}
                 dot={{ r: 3, fill: 'var(--chart-exits)', strokeWidth: 0 }}
@@ -543,7 +586,9 @@ function MonthlyBarTooltip({ active, payload }: MonthlyBarTooltipProps) {
       <div className="flex items-center justify-between gap-4 pt-1 border-t border-stone-100 dark:border-stone-800">
         <span className="text-stone-500 dark:text-stone-400">Saídas</span>
         <span className="font-mono-tabular font-medium text-red-800 dark:text-red-400">
-          {formatKg(p.kg)}
+          {p.kgOnly !== undefined || p.pkgOnly !== undefined
+            ? formatSplitVolume(p.kgOnly || 0, p.pkgOnly || 0)
+            : formatQuantityByUnit(p.kg, 'pacote')}
         </span>
       </div>
     </div>
@@ -635,6 +680,7 @@ export interface ProductShareSlice {
   revenue: number;
   profit: number;
   kg: number;
+  unitLabel?: PricingUnit;
   colorClass: string;
   strokeColor: string;
 }
@@ -725,7 +771,7 @@ export function ProductShareDonutChart({ slices }: { slices: ProductShareSlice[]
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500 dark:text-stone-400 mt-1">
                 <span className="break-words">
-                  {formatKg(slice.kg)} · Lucro {formatBRL(slice.profit)}
+                  {formatQuantityByUnit(slice.kg, slice.unitLabel)} · Lucro {formatBRL(slice.profit)}
                 </span>
                 <span className="font-mono-tabular shrink-0">{formatPercent(pct)}</span>
               </div>

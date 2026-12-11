@@ -12,14 +12,17 @@ import {
 import { exportMonthlyReportPdf } from '../../utils/pdfReportExporter';
 import {
   formatBRL,
-  formatKg,
   formatPercent,
+  formatQuantityByUnit,
+  formatSplitVolume,
   getMonthLabel,
   getPaymentMethodLabel,
+  normalizePricingUnit,
 } from '../../constants/catalogDefaults';
 import type {
   DashboardTab,
   OrderStatus,
+  PricingUnit,
   Product,
   Sale,
   StockMovement,
@@ -115,6 +118,14 @@ export function FinancialDashboardView({
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [sales, orders, currentMonth]);
 
+  const productUnitMap = useMemo(() => {
+    const map = new Map<string, PricingUnit>();
+    for (const p of products) {
+      map.set(p.id, normalizePricingUnit(p.unitLabel));
+    }
+    return map;
+  }, [products]);
+
   const monthSales = useMemo(
     () => sales.filter((s) => s.saleMonth === selectedMonth),
     [sales, selectedMonth]
@@ -126,11 +137,41 @@ export function FinancialDashboardView({
   const monthlyMargin = monthlyRevenue > 0 ? (monthlyProfit / monthlyRevenue) * 100 : 0;
   const monthlyKg = monthSales.reduce((acc, s) => acc + s.quantityKg, 0);
 
+  const monthSalesSplit = useMemo(() => {
+    let kg = 0;
+    let pkg = 0;
+    for (const s of monthSales) {
+      const unit = normalizePricingUnit(s.unitLabel || productUnitMap.get(s.productId));
+      if (unit === 'kg') kg += s.quantityKg;
+      else pkg += s.quantityKg;
+    }
+    return { kg, pkg };
+  }, [monthSales, productUnitMap]);
+
   const inventoryCostValue = products.reduce((acc, p) => acc + p.stockKg * p.costPerKg, 0);
   const inventorySaleValue = products.reduce((acc, p) => acc + p.stockKg * p.pricePerKg, 0);
-  const totalStockKg = products.reduce((acc, p) => acc + p.stockKg, 0);
+  const stockVolumeSplit = useMemo(() => {
+    let kg = 0;
+    let pkg = 0;
+    for (const p of products) {
+      if (normalizePricingUnit(p.unitLabel) === 'kg') kg += p.stockKg;
+      else pkg += p.stockKg;
+    }
+    return { kg, pkg };
+  }, [products]);
 
   const activeAlerts = notifications.filter((n) => n.status !== 'resolved');
+
+  const getOrderSplit = (order: StoreOrder) => {
+    let kg = 0;
+    let pkg = 0;
+    for (const item of order.items) {
+      const unit = normalizePricingUnit(item.unitLabel || productUnitMap.get(item.productId));
+      if (unit === 'kg') kg += item.quantityKg;
+      else pkg += item.quantityKg;
+    }
+    return { kg, pkg };
+  };
 
   const ordersSummary = useMemo(() => {
     const catalogIds = new Set(products.map((p) => p.id));
@@ -146,11 +187,31 @@ export function FinancialDashboardView({
     const monthCompleted = monthOrders.filter((o) => o.status === 'completed');
     const monthCancelled = monthOrders.filter((o) => o.status === 'cancelled');
 
-    let reservedCatalogPackages = 0;
+    const sumOrderSplit = (list: StoreOrder[]) => {
+      let kg = 0;
+      let pkg = 0;
+      for (const order of list) {
+        for (const item of order.items) {
+          const unit = normalizePricingUnit(
+            item.unitLabel || productUnitMap.get(item.productId)
+          );
+          if (unit === 'kg') kg += item.quantityKg;
+          else pkg += item.quantityKg;
+        }
+      }
+      return { kg, pkg };
+    };
+
+    let reservedKgOnly = 0;
+    let reservedPkgOnly = 0;
     for (const order of active) {
       for (const item of order.items) {
         if (catalogIds.has(item.productId)) {
-          reservedCatalogPackages += item.quantityKg;
+          const unit = normalizePricingUnit(
+            item.unitLabel || productUnitMap.get(item.productId)
+          );
+          if (unit === 'kg') reservedKgOnly += item.quantityKg;
+          else reservedPkgOnly += item.quantityKg;
         }
       }
     }
@@ -169,22 +230,23 @@ export function FinancialDashboardView({
     return {
       active: sortedActive,
       activeEstimatedTotal: active.reduce((acc, o) => acc + o.estimatedTotal, 0),
-      activeTotalPackages: active.reduce((acc, o) => acc + o.totalPackages, 0),
+      activeSplit: sumOrderSplit(active),
       activePreOrdersCount: activePreOrders.length,
       activePreOrdersTotal: activePreOrders.reduce((acc, o) => acc + o.estimatedTotal, 0),
-      activePreOrdersPackages: activePreOrders.reduce((acc, o) => acc + o.totalPackages, 0),
+      activePreOrdersSplit: sumOrderSplit(activePreOrders),
       activeStorefrontCount: activeStorefront.length,
       activeStorefrontTotal: activeStorefront.reduce((acc, o) => acc + o.estimatedTotal, 0),
-      activeStorefrontPackages: activeStorefront.reduce((acc, o) => acc + o.totalPackages, 0),
+      activeStorefrontSplit: sumOrderSplit(activeStorefront),
       allPreOrders,
       allStorefront,
       monthCompleted,
       monthCompletedTotal: monthCompleted.reduce((acc, o) => acc + o.estimatedTotal, 0),
       monthCancelledCount: monthCancelled.length,
-      reservedCatalogPackages,
+      reservedKgOnly,
+      reservedPkgOnly,
       overdueOrTodayCount,
     };
-  }, [orders, products, selectedMonth, currentMonth, todayIso]);
+  }, [orders, products, productUnitMap, selectedMonth, currentMonth, todayIso]);
 
   const displayedOrders = useMemo(() => {
     if (orderTab === 'active') return ordersSummary.active;
@@ -203,29 +265,39 @@ export function FinancialDashboardView({
         cost: 0,
         profit: 0,
         kg: 0,
+        kgOnly: 0,
+        pkgOnly: 0,
       });
     }
     for (const s of sales) {
       const existing = byMonth.get(s.saleMonth);
       if (existing) {
+        const unit = normalizePricingUnit(s.unitLabel || productUnitMap.get(s.productId));
         existing.revenue += s.totalRevenue;
         existing.cost += s.totalCost;
         existing.profit += s.profit;
         existing.kg += s.quantityKg;
+        if (unit === 'kg') existing.kgOnly = (existing.kgOnly || 0) + s.quantityKg;
+        else existing.pkgOnly = (existing.pkgOnly || 0) + s.quantityKg;
       }
     }
     return Array.from(byMonth.values());
-  }, [sales, availableMonths]);
+  }, [sales, availableMonths, productUnitMap]);
 
   const productSlices: ProductShareSlice[] = useMemo(() => {
-    const map = new Map<string, { id: string; name: string; revenue: number; profit: number; kg: number }>();
+    const map = new Map<
+      string,
+      { id: string; name: string; revenue: number; profit: number; kg: number; unitLabel: PricingUnit }
+    >();
     for (const s of monthSales) {
+      const unit = normalizePricingUnit(s.unitLabel || productUnitMap.get(s.productId));
       const prev = map.get(s.productId) || {
         id: s.productId,
         name: s.productName,
         revenue: 0,
         profit: 0,
         kg: 0,
+        unitLabel: unit,
       };
       prev.revenue += s.totalRevenue;
       prev.profit += s.profit;
@@ -239,7 +311,7 @@ export function FinancialDashboardView({
         ...item,
         ...SLICE_COLORS[idx % SLICE_COLORS.length],
       }));
-  }, [monthSales]);
+  }, [monthSales, productUnitMap]);
 
   const partnerStats: PartnerActivityPoint[] = useMemo(() => {
     const map = new Map<string, PartnerActivityPoint>();
@@ -387,7 +459,12 @@ export function FinancialDashboardView({
                   : 'cortes atingiram o estoque mínimo de segurança'}
               </p>
               <p className="text-xs text-amber-800 dark:text-amber-300 mt-0.5 break-words">
-                {activeAlerts.map((a) => `${a.productName} (${formatKg(a.currentStockKg)})`).join(' · ')}
+                {activeAlerts
+                  .map(
+                    (a) =>
+                      `${a.productName} (${formatQuantityByUnit(a.currentStockKg, productUnitMap.get(a.productId))})`
+                  )
+                  .join(' · ')}
               </p>
             </div>
           </div>
@@ -448,14 +525,19 @@ export function FinancialDashboardView({
 
         <div className="bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-xl p-4 sm:p-5 space-y-2 min-w-0">
           <p className="text-xs font-medium text-stone-500 dark:text-stone-400">
-            Unidades Vendidas no Mês (pacote)
+            Volume Vendido no Mês
           </p>
           <p className="font-mono-tabular text-xl sm:text-2xl font-bold text-stone-900 dark:text-stone-50 break-words">
-            {formatKg(monthlyKg)}
+            {formatSplitVolume(monthSalesSplit.kg, monthSalesSplit.pkg)}
           </p>
           <p className="text-xs text-stone-500 dark:text-stone-400 font-mono-tabular">
-            Ticket médio/pacote:{' '}
-            {formatBRL(monthlyKg > 0 ? monthlyRevenue / monthlyKg : 0)}
+            {monthSalesSplit.kg > 0 && monthSalesSplit.pkg > 0
+              ? `Ticket médio/venda: ${formatBRL(
+                  monthSales.length > 0 ? monthlyRevenue / monthSales.length : 0
+                )}`
+              : `Ticket médio/${monthSalesSplit.kg > 0 ? 'kg' : 'pacote'}: ${formatBRL(
+                  monthlyKg > 0 ? monthlyRevenue / monthlyKg : 0
+                )}`}
           </p>
         </div>
 
@@ -464,12 +546,15 @@ export function FinancialDashboardView({
             Estoque Atual (Câmara Fria)
           </p>
           <p className="font-mono-tabular text-xl sm:text-2xl font-bold text-stone-900 dark:text-stone-50 break-words">
-            {formatKg(totalStockKg)}
+            {formatSplitVolume(stockVolumeSplit.kg, stockVolumeSplit.pkg)}
           </p>
           <p className="text-xs text-stone-500 dark:text-stone-400 font-mono-tabular break-words">
             Potencial venda: {formatBRL(inventorySaleValue)} (Custo: {formatBRL(inventoryCostValue)})
-            {ordersSummary.reservedCatalogPackages > 0 &&
-              ` · Comprometido em pedidos/encomendas: ${formatKg(ordersSummary.reservedCatalogPackages)}`}
+            {(ordersSummary.reservedKgOnly > 0 || ordersSummary.reservedPkgOnly > 0) &&
+              ` · Comprometido em pedidos/encomendas: ${formatSplitVolume(
+                ordersSummary.reservedKgOnly,
+                ordersSummary.reservedPkgOnly
+              )}`}
           </p>
         </div>
       </div>
@@ -509,7 +594,8 @@ export function FinancialDashboardView({
               {formatBRL(ordersSummary.activeEstimatedTotal)}
             </p>
             <p className="text-[11px] text-stone-500 dark:text-stone-400 font-mono-tabular break-words">
-              {ordersSummary.active.length} em aberto · {formatKg(ordersSummary.activeTotalPackages)}
+              {ordersSummary.active.length} em aberto ·{' '}
+              {formatSplitVolume(ordersSummary.activeSplit.kg, ordersSummary.activeSplit.pkg)}
               {ordersSummary.overdueOrTodayCount > 0 &&
                 ` · ${ordersSummary.overdueOrTodayCount} p/ hoje ou atrasada`}
             </p>
@@ -527,7 +613,10 @@ export function FinancialDashboardView({
             </p>
             <p className="text-[11px] text-stone-500 dark:text-stone-400 font-mono-tabular break-words">
               {formatBRL(ordersSummary.activePreOrdersTotal)} ·{' '}
-              {formatKg(ordersSummary.activePreOrdersPackages)}
+              {formatSplitVolume(
+                ordersSummary.activePreOrdersSplit.kg,
+                ordersSummary.activePreOrdersSplit.pkg
+              )}
             </p>
           </div>
 
@@ -543,7 +632,10 @@ export function FinancialDashboardView({
             </p>
             <p className="text-[11px] text-stone-500 dark:text-stone-400 font-mono-tabular break-words">
               {formatBRL(ordersSummary.activeStorefrontTotal)} ·{' '}
-              {formatKg(ordersSummary.activeStorefrontPackages)}
+              {formatSplitVolume(
+                ordersSummary.activeStorefrontSplit.kg,
+                ordersSummary.activeStorefrontSplit.pkg
+              )}
             </p>
           </div>
 
@@ -692,7 +784,10 @@ export function FinancialDashboardView({
                     <p className="text-stone-600 dark:text-stone-300 break-words leading-snug">
                       {order.itemsSummary ||
                         order.items
-                          .map((i) => `${formatKg(i.quantityKg)} ${i.productName}`)
+                          .map(
+                            (i) =>
+                              `${formatQuantityByUnit(i.quantityKg, i.unitLabel || productUnitMap.get(i.productId))} ${i.productName}`
+                          )
                           .join(' · ')}
                     </p>
                   </div>
@@ -703,7 +798,11 @@ export function FinancialDashboardView({
                         {formatBRL(order.estimatedTotal)}
                       </p>
                       <p className="font-mono-tabular text-[11px] text-stone-500 dark:text-stone-400">
-                        {formatKg(order.totalPackages)} · {getPaymentMethodLabel(order.paymentMethod)}
+                        {(() => {
+                          const split = getOrderSplit(order);
+                          return formatSplitVolume(split.kg, split.pkg);
+                        })()}{' '}
+                        · {getPaymentMethodLabel(order.paymentMethod)}
                       </p>
                     </div>
 
@@ -831,7 +930,9 @@ export function FinancialDashboardView({
             </p>
           ) : (
             <div className="divide-y divide-stone-100 dark:divide-stone-800">
-              {movements.slice(0, 6).map((m) => (
+              {movements.slice(0, 6).map((m) => {
+                const unit = productUnitMap.get(m.productId);
+                return (
                 <div key={m.id} className="py-2.5 flex items-center justify-between gap-4 text-xs">
                   <div className="min-w-0">
                     <p className="font-semibold text-stone-900 dark:text-stone-100 break-words leading-snug">
@@ -850,14 +951,15 @@ export function FinancialDashboardView({
                       }`}
                     >
                       {m.quantityDeltaKg > 0 ? '+' : ''}
-                      {formatKg(m.quantityDeltaKg)}
+                      {formatQuantityByUnit(m.quantityDeltaKg, unit)}
                     </span>
                     <p className="font-mono-tabular text-[11px] text-stone-400">
-                      Saldo: {formatKg(m.newStockKg)}
+                      Saldo: {formatQuantityByUnit(m.newStockKg, unit)}
                     </p>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

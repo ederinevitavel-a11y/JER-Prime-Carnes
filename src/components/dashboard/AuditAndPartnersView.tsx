@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react';
-import { formatKg } from '../../constants/catalogDefaults';
+import { formatQuantityByUnit, normalizePricingUnit } from '../../constants/catalogDefaults';
 import { removePartner, upsertPartner } from '../../services/firestoreService';
 import {
   isBootstrapAdminEmail,
   type MovementType,
   type Partner,
   type PartnerRole,
+  type PricingUnit,
   type Product,
   type StockMovement,
 } from '../../types';
@@ -49,6 +50,14 @@ export function AuditAndPartnersView({
   } | null>(null);
 
 
+
+  const productUnitMap = useMemo(() => {
+    const map = new Map<string, PricingUnit>();
+    for (const p of products) {
+      map.set(p.id, normalizePricingUnit(p.unitLabel));
+    }
+    return map;
+  }, [products]);
 
   const uniqueMovementPerformers = useMemo(() => {
     const map = new Map<string, string>();
@@ -370,6 +379,7 @@ export function AuditAndPartnersView({
             {/* Mobile Card List */}
             <div className="md:hidden divide-y divide-stone-100 dark:divide-stone-800">
               {filteredMovements.map((m) => {
+                const unit = productUnitMap.get(m.productId);
                 const dateLabel = m.createdAt?.toDate
                   ? m.createdAt.toDate().toLocaleString('pt-BR', {
                       day: '2-digit',
@@ -400,10 +410,10 @@ export function AuditAndPartnersView({
                           }`}
                         >
                           {m.quantityDeltaKg > 0 ? '+' : ''}
-                          {formatKg(m.quantityDeltaKg)}
+                          {formatQuantityByUnit(m.quantityDeltaKg, unit)}
                         </span>
                         <p className="font-mono-tabular text-[11px] text-stone-500 dark:text-stone-400">
-                          {formatKg(m.previousStockKg)} → {formatKg(m.newStockKg)}
+                          {formatQuantityByUnit(m.previousStockKg, unit)} → {formatQuantityByUnit(m.newStockKg, unit)}
                         </p>
                       </div>
                     </div>
@@ -437,6 +447,7 @@ export function AuditAndPartnersView({
                 </thead>
                 <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
                   {filteredMovements.map((m) => {
+                    const unit = productUnitMap.get(m.productId);
                     const dateLabel = m.createdAt?.toDate
                       ? m.createdAt.toDate().toLocaleString('pt-BR', {
                           day: '2-digit',
@@ -475,10 +486,10 @@ export function AuditAndPartnersView({
                           }`}
                         >
                           {m.quantityDeltaKg > 0 ? '+' : ''}
-                          {formatKg(m.quantityDeltaKg)}
+                          {formatQuantityByUnit(m.quantityDeltaKg, unit)}
                         </td>
                         <td className="py-3 px-4 text-right font-mono-tabular text-stone-600 dark:text-stone-300 whitespace-nowrap">
-                          {formatKg(m.previousStockKg)} → {formatKg(m.newStockKg)}
+                          {formatQuantityByUnit(m.previousStockKg, unit)} → {formatQuantityByUnit(m.newStockKg, unit)}
                         </td>
                         <td className="py-3 px-4 text-stone-600 dark:text-stone-300 max-w-xs truncate">
                           {m.reason}

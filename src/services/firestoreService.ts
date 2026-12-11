@@ -14,8 +14,10 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import {
+  formatQuantityByUnit,
   INITIAL_PRODUCT_TEMPLATES,
   normalizePartnerDisplayName,
+  normalizePricingUnit,
   resolveFallbackImage,
   sanitizeId,
 } from '../constants/catalogDefaults';
@@ -34,6 +36,7 @@ import {
   type Partner,
   type PartnerRole,
   type PaymentMethod,
+  type PricingUnit,
   type Product,
   type SaleType,
   type StockNotification,
@@ -373,6 +376,7 @@ export async function seedInitialProducts(actor: ActivePartnerActor): Promise<vo
         minStockKg: template.minStockKg,
         costPerKg: template.costPerKg,
         pricePerKg: template.pricePerKg,
+        unitLabel: 'pacote' as PricingUnit,
         supplier: template.supplier,
         batchCode: template.batchCode,
         featured: template.featured,
@@ -477,7 +481,7 @@ export async function addStockEntry(params: {
         category: clampStr(product.category, 50),
         description: clampStr(product.description, BLUEPRINT_LIMITS.DESCRIPTION_MAX),
         pricePerKg: product.pricePerKg,
-        unitLabel: 'pacote',
+        unitLabel: normalizePricingUnit(product.unitLabel),
         origin: clampStr(product.origin, 80),
         marblingGrade: clampStr(product.marblingGrade, 40),
         imageUrl: clampStr(product.imageUrl || resolveFallbackImage(product.id), 500),
@@ -515,7 +519,7 @@ export async function addStockEntry(params: {
             status: 'resolved',
             currentStockKg: newStock,
             message: clampStr(
-              `Estoque de ${product.name} normalizado (${newStock} pacotes) por ${actor.name}.`,
+              `Estoque de ${product.name} normalizado (${formatQuantityByUnit(newStock, product.unitLabel)}) por ${actor.name}.`,
               240
             ),
             acknowledgedByUid: actor.uid,
@@ -562,7 +566,7 @@ export async function recordManualAdjustment(params: {
       category: clampStr(product.category, 50),
       description: clampStr(product.description, BLUEPRINT_LIMITS.DESCRIPTION_MAX),
       pricePerKg: product.pricePerKg,
-      unitLabel: 'pacote',
+      unitLabel: normalizePricingUnit(product.unitLabel),
       origin: clampStr(product.origin, 80),
       marblingGrade: clampStr(product.marblingGrade, 40),
       imageUrl: clampStr(product.imageUrl || resolveFallbackImage(product.id), 500),
@@ -601,7 +605,7 @@ export async function recordManualAdjustment(params: {
           ? 'critical'
           : 'warning';
       const msg = clampStr(
-        `Alerta de segurança: ${product.name} atingiu ${sanitizedNewStock} pacotes (mínimo: ${product.minStockKg} pacotes).`,
+        `Alerta de segurança: ${product.name} atingiu ${formatQuantityByUnit(sanitizedNewStock, product.unitLabel)} (mínimo: ${formatQuantityByUnit(product.minStockKg, product.unitLabel)}).`,
         240
       );
       if (activeAlert) {
@@ -634,7 +638,7 @@ export async function recordManualAdjustment(params: {
         status: 'resolved',
         currentStockKg: sanitizedNewStock,
         message: clampStr(
-          `Estoque de ${product.name} normalizado (${sanitizedNewStock} pacotes).`,
+          `Estoque de ${product.name} normalizado (${formatQuantityByUnit(sanitizedNewStock, product.unitLabel)}).`,
           240
         ),
         acknowledgedByUid: actor.uid,
@@ -691,10 +695,11 @@ export async function commitSaleOrQuickExit(params: {
       }
       if (line.product.stockKg < qty) {
         throw new Error(
-          `Estoque insuficiente para ${line.product.name} (disponível: ${line.product.stockKg} pacotes).`
+          `Estoque insuficiente para ${line.product.name} (disponível: ${formatQuantityByUnit(line.product.stockKg, line.product.unitLabel)}).`
         );
       }
 
+      const unitLabel = normalizePricingUnit(line.product.unitLabel);
       const unitPrice = roundMoney(line.customUnitPricePerKg ?? line.product.pricePerKg);
       if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
         throw new Error(`Preço unitário inválido para ${line.product.name}.`);
@@ -721,6 +726,7 @@ export async function commitSaleOrQuickExit(params: {
         saleType,
         paymentMethod,
         quantityKg: qty,
+        unitLabel,
         unitPricePerKg: unitPrice,
         unitCostPerKg: unitCost,
         totalRevenue,
@@ -750,7 +756,7 @@ export async function commitSaleOrQuickExit(params: {
         category: clampStr(line.product.category, 50),
         description: clampStr(line.product.description, BLUEPRINT_LIMITS.DESCRIPTION_MAX),
         pricePerKg: line.product.pricePerKg,
-        unitLabel: 'pacote',
+        unitLabel,
         origin: clampStr(line.product.origin, 80),
         marblingGrade: clampStr(line.product.marblingGrade, 40),
         imageUrl: clampStr(line.product.imageUrl || resolveFallbackImage(line.product.id), 500),
@@ -788,7 +794,7 @@ export async function commitSaleOrQuickExit(params: {
         const severity =
           newStock === 0 || newStock <= line.product.minStockKg * 0.5 ? 'critical' : 'warning';
         const message = clampStr(
-          `Estoque mínimo atingido: ${line.product.name} com ${newStock} pacotes (segurança: ${line.product.minStockKg} pacotes).`,
+          `Estoque mínimo atingido: ${line.product.name} com ${formatQuantityByUnit(newStock, unitLabel)} (segurança: ${formatQuantityByUnit(line.product.minStockKg, unitLabel)}).`,
           240
         );
         triggeredAlerts.push(line.product.name);
@@ -858,6 +864,7 @@ export async function saveProductCatalog(params: {
   minStockKg: number;
   costPerKg: number;
   pricePerKg: number;
+  unitLabel?: PricingUnit;
   supplier: string;
   batchCode: string;
   featured: boolean;
@@ -871,6 +878,7 @@ export async function saveProductCatalog(params: {
   const minStockKg = roundKg(Math.max(0, params.minStockKg));
   const costPerKg = roundMoney(Math.max(0, params.costPerKg));
   const pricePerKg = roundMoney(Math.max(0.01, params.pricePerKg));
+  const unitLabel = normalizePricingUnit(params.unitLabel);
   const imgUrl = sanitizeWritableImageUrl(params.imageUrl, resolveFallbackImage(docId));
 
   try {
@@ -893,6 +901,7 @@ export async function saveProductCatalog(params: {
         minStockKg,
         costPerKg,
         pricePerKg,
+        unitLabel,
         supplier: clampStr(params.supplier, 80),
         batchCode: clampStr(params.batchCode, 40),
         featured: params.featured,
@@ -935,6 +944,7 @@ export async function saveProductCatalog(params: {
         minStockKg,
         costPerKg,
         pricePerKg,
+        unitLabel,
         supplier: clampStr(params.supplier, 80),
         batchCode: clampStr(params.batchCode, 40),
         featured: params.featured,
@@ -953,7 +963,7 @@ export async function saveProductCatalog(params: {
       category: clampStr(params.category || 'Cortes Nobres', 50),
       description: clampStr(params.description, BLUEPRINT_LIMITS.DESCRIPTION_MAX),
       pricePerKg,
-      unitLabel: 'pacote',
+      unitLabel,
       origin: clampStr(params.origin, 80),
       marblingGrade: clampStr(params.marblingGrade, 40),
       imageUrl: imgUrl,
@@ -967,6 +977,54 @@ export async function saveProductCatalog(params: {
     await batch.commit();
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `products/${docId}`);
+  }
+}
+
+export async function updateProductPricingUnit(params: {
+  product: Product;
+  unitLabel: PricingUnit;
+  pricePerKg?: number;
+  actor: ActivePartnerActor;
+}): Promise<void> {
+  const { product, actor } = params;
+  const unitLabel = normalizePricingUnit(params.unitLabel);
+  const effectivePrice =
+    params.pricePerKg !== undefined && params.pricePerKg > 0
+      ? roundMoney(params.pricePerKg)
+      : product.pricePerKg;
+
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'products', product.id), {
+      unitLabel,
+      pricePerKg: effectivePrice,
+      updatedByUid: actor.uid,
+      updatedByName: clampStr(actor.name, BLUEPRINT_LIMITS.NAME_MAX),
+      updatedAt: serverTimestamp(),
+    });
+
+    batch.set(doc(db, 'publicCatalog', product.id), {
+      id: product.id,
+      storeId: STORE_ID,
+      name: clampStr(product.name, BLUEPRINT_LIMITS.NAME_MAX),
+      subtitle: clampStr(product.subtitle, BLUEPRINT_LIMITS.SUBTITLE_MAX),
+      category: clampStr(product.category, 50),
+      description: clampStr(product.description, BLUEPRINT_LIMITS.DESCRIPTION_MAX),
+      pricePerKg: effectivePrice,
+      unitLabel,
+      origin: clampStr(product.origin, 80),
+      marblingGrade: clampStr(product.marblingGrade, 40),
+      imageUrl: clampStr(product.imageUrl || resolveFallbackImage(product.id), 500),
+      inStock: product.stockKg > 0,
+      featured: product.featured,
+      published: product.active,
+      updatedByUid: actor.uid,
+      updatedAt: serverTimestamp(),
+    });
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `products/${product.id}`);
   }
 }
 
@@ -1125,7 +1183,7 @@ export async function syncDefaultPackagePricingIfOldSeed(
         category: clampStr(item.product.category, 50),
         description: clampStr(item.product.description, BLUEPRINT_LIMITS.DESCRIPTION_MAX),
         pricePerKg: item.newPrice,
-        unitLabel: 'pacote',
+        unitLabel: normalizePricingUnit(item.product.unitLabel),
         origin: clampStr(item.product.origin, 80),
         marblingGrade: clampStr(item.product.marblingGrade, 40),
         imageUrl: clampStr(
@@ -1297,6 +1355,7 @@ export async function submitPublicStorefrontOrder(params: {
     productId: string;
     productName: string;
     quantityKg: number;
+    unitLabel?: PricingUnit;
     unitPricePerKg: number;
   }>;
 }): Promise<{ orderId: string; orderCode: string }> {
@@ -1321,6 +1380,7 @@ export async function submitPublicStorefrontOrder(params: {
       productId: sanitizeId(item.productId || item.productName),
       productName: clampStr(item.productName, BLUEPRINT_LIMITS.NAME_MAX),
       quantityKg: qty,
+      unitLabel: normalizePricingUnit(item.unitLabel),
       unitPricePerKg: unitPrice,
       lineTotal: roundMoney(qty * unitPrice),
     };
@@ -1413,6 +1473,7 @@ export async function createPartnerPreOrder(params: {
       productId: sanitizeId(item.productId || 'custom_cut'),
       productName: clampStr(item.productName, BLUEPRINT_LIMITS.NAME_MAX),
       quantityKg: qty,
+      unitLabel: normalizePricingUnit(item.unitLabel),
       unitPricePerKg: unitPrice,
       unitCostPerKg: unitCost,
       lineTotal: roundMoney(qty * unitPrice),
@@ -1609,6 +1670,7 @@ export async function approveAndFulfillStoreOrder(params: {
       );
 
       const saleDocRef = doc(collection(db, 'sales'));
+      const itemUnitLabel = normalizePricingUnit(matchedProduct?.unitLabel || item.unitLabel);
       batch.set(saleDocRef, {
         storeId: STORE_ID,
         orderRef,
@@ -1622,6 +1684,7 @@ export async function approveAndFulfillStoreOrder(params: {
         saleType: 'standard_sale' as SaleType,
         paymentMethod: effectivePayment,
         quantityKg: qty,
+        unitLabel: itemUnitLabel,
         unitPricePerKg: unitPrice,
         unitCostPerKg: unitCost,
         totalRevenue,
@@ -1640,10 +1703,11 @@ export async function approveAndFulfillStoreOrder(params: {
       });
 
       if (matchedProduct) {
+        const prodUnitLabel = normalizePricingUnit(matchedProduct.unitLabel);
         const prevStock = remainingStockMap.get(matchedProduct.id) ?? roundKg(matchedProduct.stockKg);
         if (prevStock < qty) {
           throw new Error(
-            `Estoque insuficiente de ${matchedProduct.name} (disponível: ${prevStock} pacotes, pedido: ${qty} pacotes). Registre a entrada de estoque ou mantenha como Reservado.`
+            `Estoque insuficiente de ${matchedProduct.name} (disponível: ${formatQuantityByUnit(prevStock, prodUnitLabel)}, pedido: ${formatQuantityByUnit(qty, prodUnitLabel)}). Registre a entrada de estoque ou mantenha como Reservado.`
           );
         }
         const newStock = roundKg(prevStock - qty);
@@ -1664,7 +1728,7 @@ export async function approveAndFulfillStoreOrder(params: {
           category: clampStr(matchedProduct.category, 50),
           description: clampStr(matchedProduct.description, BLUEPRINT_LIMITS.DESCRIPTION_MAX),
           pricePerKg: matchedProduct.pricePerKg,
-          unitLabel: 'pacote',
+          unitLabel: prodUnitLabel,
           origin: clampStr(matchedProduct.origin, 80),
           marblingGrade: clampStr(matchedProduct.marblingGrade, 40),
           imageUrl: clampStr(
@@ -1705,7 +1769,7 @@ export async function approveAndFulfillStoreOrder(params: {
               ? 'critical'
               : 'warning';
           const message = clampStr(
-            `Estoque mínimo atingido: ${matchedProduct.name} com ${newStock} pacotes (segurança: ${matchedProduct.minStockKg} pacotes).`,
+            `Estoque mínimo atingido: ${matchedProduct.name} com ${formatQuantityByUnit(newStock, prodUnitLabel)} (segurança: ${formatQuantityByUnit(matchedProduct.minStockKg, prodUnitLabel)}).`,
             240
           );
           triggeredAlerts.push(matchedProduct.name);

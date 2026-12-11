@@ -9,17 +9,21 @@ import {
 } from 'lucide-react';
 import {
   formatBRL,
-  formatKg,
   formatPercent,
+  formatQuantityByUnit,
+  getUnitSuffix,
+  normalizePricingUnit,
+  PRICING_UNIT_OPTIONS,
   resolveFallbackImage,
 } from '../../constants/catalogDefaults';
 import {
   addStockEntry,
   recordManualAdjustment,
   saveProductCatalog,
+  updateProductPricingUnit,
   type ActivePartnerActor,
 } from '../../services/firestoreService';
-import type { Product, StockNotification } from '../../types';
+import type { PricingUnit, Product, StockNotification } from '../../types';
 import { ResilientImage } from '../ResilientImage';
 
 interface InventoryViewProps {
@@ -60,6 +64,7 @@ export function InventoryView({
     minStockKg: '15',
     costPerKg: '70',
     pricePerKg: '119.90',
+    unitLabel: 'pacote' as PricingUnit,
     supplier: '',
     batchCode: '',
     featured: true,
@@ -67,6 +72,7 @@ export function InventoryView({
   });
 
   const [saving, setSaving] = useState(false);
+  const [updatingUnitId, setUpdatingUnitId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const openNotifications = notifications.filter((n) => n.status !== 'resolved');
@@ -86,6 +92,7 @@ export function InventoryView({
       minStockKg: '10',
       costPerKg: '22.00',
       pricePerKg: '35.00',
+      unitLabel: 'pacote',
       supplier: '',
       batchCode: `LOT-${new Date().getFullYear()}`,
       featured: true,
@@ -110,6 +117,7 @@ export function InventoryView({
       minStockKg: String(product.minStockKg),
       costPerKg: String(product.costPerKg),
       pricePerKg: String(product.pricePerKg),
+      unitLabel: normalizePricingUnit(product.unitLabel),
       supplier: product.supplier,
       batchCode: product.batchCode,
       featured: product.featured,
@@ -117,6 +125,25 @@ export function InventoryView({
     });
     setErrorMsg(null);
     setEditModalOpen(true);
+  };
+
+  const handleQuickUnitChange = async (product: Product, nextUnit: PricingUnit) => {
+    if (normalizePricingUnit(product.unitLabel) === nextUnit) return;
+    setUpdatingUnitId(product.id);
+    setErrorMsg(null);
+    try {
+      await updateProductPricingUnit({
+        product,
+        unitLabel: nextUnit,
+        actor,
+      });
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Não foi possível alterar a unidade na vitrine.'
+      );
+    } finally {
+      setUpdatingUnitId(null);
+    }
   };
 
   const handleConfirmStockEntry = async (e: React.FormEvent) => {
@@ -182,6 +209,7 @@ export function InventoryView({
         minStockKg: Number(formState.minStockKg.replace(',', '.')) || 0,
         costPerKg: Number(formState.costPerKg.replace(',', '.')) || 0,
         pricePerKg: Number(formState.pricePerKg.replace(',', '.')) || 1,
+        unitLabel: formState.unitLabel,
         supplier: formState.supplier,
         batchCode: formState.batchCode,
         featured: formState.featured,
@@ -204,7 +232,7 @@ export function InventoryView({
             Estoque
           </h2>
           <p className="text-sm text-stone-500 dark:text-stone-400">
-            Inclua quantidades de estoque, defina o nível mínimo de segurança e mantenha a vitrine pública sincronizada.
+            Inclua quantidades de estoque, escolha se o preço na vitrine é por Kilo ou por Pacote e mantenha o catálogo sincronizado.
           </p>
         </div>
 
@@ -228,6 +256,12 @@ export function InventoryView({
           </button>
         </div>
       </div>
+
+      {errorMsg && !editModalOpen && !entryModalProduct && !adjustProduct && (
+        <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 p-3 rounded-lg">
+          {errorMsg}
+        </p>
+      )}
 
       {products.length === 0 ? (
         <div className="bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-xl p-10 text-center space-y-4">
@@ -301,18 +335,48 @@ export function InventoryView({
                       <span className="font-mono-tabular">
                         <span className="text-stone-400">Venda:</span>{' '}
                         <strong className="text-stone-900 dark:text-stone-100">
-                          {formatBRL(product.pricePerKg)}/pacote
+                          {formatBRL(product.pricePerKg)}/{getUnitSuffix(product.unitLabel)}
                         </strong>
                       </span>
                       <span className="font-mono-tabular">
                         <span className="text-stone-400">Custo:</span>{' '}
                         <span className="text-stone-700 dark:text-stone-300">
-                          {formatBRL(product.costPerKg)}/pacote
+                          {formatBRL(product.costPerKg)}/{getUnitSuffix(product.unitLabel)}
                         </span>
                       </span>
                       <span className="font-mono-tabular text-emerald-700 dark:text-emerald-400 font-medium">
                         Margem {formatPercent(marginPct)}
                       </span>
+                    </div>
+
+                    <div className="pt-1.5 flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-medium text-stone-500 dark:text-stone-400">
+                        Preço na vitrine:
+                      </span>
+                      <div
+                        className="inline-flex items-center p-0.5 rounded-lg bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700"
+                        role="group"
+                        aria-label={`Modo de cobrança na vitrine para ${product.name}`}
+                      >
+                        {PRICING_UNIT_OPTIONS.map((opt) => {
+                          const activeUnit = normalizePricingUnit(product.unitLabel) === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              disabled={updatingUnitId === product.id}
+                              onClick={() => void handleQuickUnitChange(product, opt.value)}
+                              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                                activeUnit
+                                  ? 'bg-red-800 text-stone-50 shadow-xs'
+                                  : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-100'
+                              }`}
+                            >
+                              {opt.shortLabel}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -329,10 +393,13 @@ export function InventoryView({
                       }`}
                     >
                       {isLow && <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
-                      Saldo atual: <strong className="font-mono-tabular">{formatKg(product.stockKg)}</strong>
+                      Saldo atual:{' '}
+                      <strong className="font-mono-tabular">
+                        {formatQuantityByUnit(product.stockKg, product.unitLabel)}
+                      </strong>
                     </span>
                     <span className="font-mono-tabular text-stone-500 dark:text-stone-400">
-                      Mínimo segurança: {formatKg(product.minStockKg)}
+                      Mínimo segurança: {formatQuantityByUnit(product.minStockKg, product.unitLabel)}
                     </span>
                   </div>
 
@@ -411,7 +478,7 @@ export function InventoryView({
                   Incluir Estoque · {entryModalProduct.name}
                 </h3>
                 <p className="text-xs text-stone-500 dark:text-stone-400">
-                  Saldo atual: {formatKg(entryModalProduct.stockKg)} · Sócio: {actor.name}
+                  Saldo atual: {formatQuantityByUnit(entryModalProduct.stockKg, entryModalProduct.unitLabel)} · Sócio: {actor.name}
                 </p>
               </div>
               <button
@@ -433,12 +500,14 @@ export function InventoryView({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-medium text-stone-600 dark:text-stone-300 mb-1">
-                  Quantidade a incluir — unidades (pacote)
+                  {normalizePricingUnit(entryModalProduct.unitLabel) === 'kg'
+                    ? 'Quantidade a incluir (kg)'
+                    : 'Quantidade a incluir — unidades (pacote)'}
                 </label>
                 <input
                   type="number"
-                  step="1"
-                  min="1"
+                  step={normalizePricingUnit(entryModalProduct.unitLabel) === 'kg' ? '0.1' : '1'}
+                  min={normalizePricingUnit(entryModalProduct.unitLabel) === 'kg' ? '0.1' : '1'}
                   required
                   value={entryQty}
                   onChange={(e) => setEntryQty(e.target.value)}
@@ -447,7 +516,7 @@ export function InventoryView({
               </div>
               <div>
                 <label className="block text-xs font-medium text-stone-600 dark:text-stone-300 mb-1">
-                  Custo do lote (R$/pacote)
+                  Custo do lote (R$/{getUnitSuffix(entryModalProduct.unitLabel)})
                 </label>
                 <input
                   type="number"
@@ -515,7 +584,7 @@ export function InventoryView({
                   Ajuste de Balanço · {adjustProduct.name}
                 </h3>
                 <p className="text-xs text-stone-500 dark:text-stone-400">
-                  Saldo atual: {formatKg(adjustProduct.stockKg)}
+                  Saldo atual: {formatQuantityByUnit(adjustProduct.stockKg, adjustProduct.unitLabel)}
                 </p>
               </div>
               <button
@@ -550,11 +619,13 @@ export function InventoryView({
               </div>
               <div>
                 <label className="block text-xs font-medium text-stone-600 dark:text-stone-300 mb-1">
-                  Novo saldo exato — unidades (pacote)
+                  {normalizePricingUnit(adjustProduct.unitLabel) === 'kg'
+                    ? 'Novo saldo exato (kg)'
+                    : 'Novo saldo exato — unidades (pacote)'}
                 </label>
                 <input
                   type="number"
-                  step="1"
+                  step={normalizePricingUnit(adjustProduct.unitLabel) === 'kg' ? '0.1' : '1'}
                   min="0"
                   required
                   value={adjustNewStock}
@@ -662,9 +733,34 @@ export function InventoryView({
                   />
                 </div>
 
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-stone-600 dark:text-stone-300 mb-1.5">
+                    Modo de Preço na Vitrine e Estoque
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-stone-100 dark:bg-stone-800 border border-stone-200 dark:border-stone-700">
+                    {PRICING_UNIT_OPTIONS.map((opt) => {
+                      const isSelected = formState.unitLabel === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setFormState({ ...formState, unitLabel: opt.value })}
+                          className={`min-h-[40px] px-3 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                            isSelected
+                              ? 'bg-red-800 text-stone-50 shadow-xs'
+                              : 'text-stone-700 dark:text-stone-300 hover:bg-white/60 dark:hover:bg-stone-900/50'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div>
                   <label className="block text-xs font-medium text-stone-600 dark:text-stone-300 mb-1">
-                    Preço de Venda (R$/pacote)
+                    Preço de Venda (R$/{getUnitSuffix(formState.unitLabel)})
                   </label>
                   <input
                     type="number"
@@ -679,7 +775,7 @@ export function InventoryView({
 
                 <div>
                   <label className="block text-xs font-medium text-stone-600 dark:text-stone-300 mb-1">
-                    Custo Unitário (R$/pacote)
+                    Custo Unitário (R$/{getUnitSuffix(formState.unitLabel)})
                   </label>
                   <input
                     type="number"
@@ -695,11 +791,13 @@ export function InventoryView({
                 {!editingProduct && (
                   <div>
                     <label className="block text-xs font-medium text-stone-600 dark:text-stone-300 mb-1">
-                      Estoque Inicial — unidades (pacote)
+                      {formState.unitLabel === 'kg'
+                        ? 'Estoque Inicial (kg)'
+                        : 'Estoque Inicial — unidades (pacote)'}
                     </label>
                     <input
                       type="number"
-                      step="1"
+                      step={formState.unitLabel === 'kg' ? '0.1' : '1'}
                       min="0"
                       required
                       value={formState.stockKg}
@@ -711,11 +809,13 @@ export function InventoryView({
 
                 <div>
                   <label className="block text-xs font-medium text-stone-600 dark:text-stone-300 mb-1">
-                    Estoque Mínimo de Segurança — unidades (pacote)
+                    {formState.unitLabel === 'kg'
+                      ? 'Estoque Mínimo de Segurança (kg)'
+                      : 'Estoque Mínimo de Segurança — unidades (pacote)'}
                   </label>
                   <input
                     type="number"
-                    step="1"
+                    step={formState.unitLabel === 'kg' ? '0.1' : '1'}
                     min="0"
                     required
                     value={formState.minStockKg}

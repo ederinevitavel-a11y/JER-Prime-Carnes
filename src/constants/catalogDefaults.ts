@@ -1,4 +1,4 @@
-import type { CustomerSegment, PaymentMethod, PublicCatalogItem } from '../types';
+import type { CustomerSegment, PaymentMethod, PricingUnit, PublicCatalogItem } from '../types';
 import { BOOTSTRAP_ADMIN_EMAIL, STORE_ID } from '../types';
 
 export const BRAND_LOGO_URL = '/src/assets/images/logo_jer_prime.webp';
@@ -133,7 +133,28 @@ export function formatBRL(value: number): string {
   }).format(Number.isFinite(value) ? value : 0);
 }
 
-export function formatPackages(value: number): string {
+export const PRICING_UNIT_OPTIONS: Array<{
+  value: PricingUnit;
+  label: string;
+  shortLabel: string;
+}> = [
+  { value: 'pacote', label: 'Por Pacote', shortLabel: 'Pacote' },
+  { value: 'kg', label: 'Por Quilo (kg)', shortLabel: 'Quilo (kg)' },
+];
+
+export function normalizePricingUnit(unit?: string | null): PricingUnit {
+  return unit === 'kg' ? 'kg' : 'pacote';
+}
+
+export function getUnitSuffix(unit?: string | null): string {
+  return normalizePricingUnit(unit) === 'kg' ? 'kg' : 'pacote';
+}
+
+export function getUnitShortSuffix(unit?: string | null): string {
+  return normalizePricingUnit(unit) === 'kg' ? 'kg' : 'pct';
+}
+
+export function formatQuantityByUnit(value: number, unit?: string | null): string {
   const v = Number.isFinite(value) ? value : 0;
   const formatted = Number.isInteger(v)
     ? v.toLocaleString('pt-BR')
@@ -141,7 +162,26 @@ export function formatPackages(value: number): string {
         minimumFractionDigits: 1,
         maximumFractionDigits: 2,
       });
+  if (normalizePricingUnit(unit) === 'kg') {
+    return `${formatted} kg`;
+  }
   return `${formatted} ${Math.abs(v) === 1 ? 'pacote' : 'pacotes'}`;
+}
+
+export function formatSplitVolume(kgTotal: number, pkgTotal: number): string {
+  const hasKg = Math.abs(kgTotal) > 0.001;
+  const hasPkg = Math.abs(pkgTotal) > 0.001;
+  if (hasKg && hasPkg) {
+    return `${formatQuantityByUnit(pkgTotal, 'pacote')} + ${formatQuantityByUnit(kgTotal, 'kg')}`;
+  }
+  if (hasKg) {
+    return formatQuantityByUnit(kgTotal, 'kg');
+  }
+  return formatQuantityByUnit(pkgTotal, 'pacote');
+}
+
+export function formatPackages(value: number): string {
+  return formatQuantityByUnit(value, 'pacote');
 }
 
 export const formatKg = formatPackages;

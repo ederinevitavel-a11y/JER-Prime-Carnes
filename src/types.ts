@@ -39,6 +39,7 @@ export function isBootstrapAdminEmail(email?: string | null): boolean {
 export type PartnerRole = 'admin' | 'partner';
 export type CustomerSegment = 'Cliente Final' | 'Churrascaria' | 'Restaurante' | 'Emporio';
 export type PaymentMethod = 'PIX' | 'Dinheiro';
+export type PricingUnit = 'pacote' | 'kg';
 export type SaleType = 'standard_sale' | 'quick_exit';
 export type MovementType = 'entry' | 'sale' | 'quick_exit' | 'adjustment' | 'loss';
 export type NotificationSeverity = 'warning' | 'critical';
@@ -102,6 +103,7 @@ export interface Product {
   minStockKg: number;
   costPerKg: number;
   pricePerKg: number;
+  unitLabel?: PricingUnit;
   supplier: string;
   batchCode: string;
   featured: boolean;
@@ -143,6 +145,7 @@ export interface Sale {
   saleType: SaleType;
   paymentMethod: PaymentMethod;
   quantityKg: number;
+  unitLabel?: PricingUnit;
   unitPricePerKg: number;
   unitCostPerKg: number;
   totalRevenue: number;
@@ -221,6 +224,7 @@ export interface StoreOrderItem {
   productId: string;
   productName: string;
   quantityKg: number;
+  unitLabel?: PricingUnit;
   unitPricePerKg: number;
   unitCostPerKg?: number;
   lineTotal: number;

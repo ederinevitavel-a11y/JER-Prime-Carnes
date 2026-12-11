@@ -24,10 +24,12 @@ import {
 import {
   CUSTOMER_SEGMENT_LABELS,
   formatBRL,
-  formatPackages,
   formatPercent,
+  formatQuantityByUnit,
+  formatSplitVolume,
   getPaymentMethodLabel,
   normalizePartnerDisplayName,
+  normalizePricingUnit,
 } from '../../constants/catalogDefaults';
 import {
   deleteCustomerFeedback,
@@ -42,6 +44,7 @@ import {
   type CustomerFeedback,
   type CustomerSegment,
   type Partner,
+  type PricingUnit,
   type Product,
   type Sale,
 } from '../../types';
@@ -120,6 +123,14 @@ export function CustomersView({
     return standard;
   }, [products, form.purchasedCut]);
 
+  const productUnitMap = useMemo(() => {
+    const map = new Map<string, PricingUnit>();
+    for (const p of products) {
+      map.set(p.id, normalizePricingUnit(p.unitLabel));
+    }
+    return map;
+  }, [products]);
+
   // Compute CRM purchase breakdown per customer from live sales
   const crmByCustomerId = useMemo(() => {
     const map = new Map<string, CustomerCrmStats>();
@@ -146,12 +157,14 @@ export function CustomersView({
           latestDate = s.saleDate;
         }
 
+        const unit = normalizePricingUnit(s.unitLabel || productUnitMap.get(s.productId));
         const prevProd = prodMap.get(s.productId) || {
           productId: s.productId,
           productName: s.productName,
           totalPackages: 0,
           totalRevenue: 0,
           ordersCount: 0,
+          unitLabel: unit,
         };
         prevProd.totalPackages += s.quantityKg;
         prevProd.totalRevenue += s.totalRevenue;
@@ -174,7 +187,7 @@ export function CustomersView({
       map.set(c.id, {
         sales: custSales,
         productBreakdown: Array.from(prodMap.values()).sort(
-          (a, b) => b.totalPackages - a.totalPackages
+          (a, b) => b.totalRevenue - a.totalRevenue
         ),
         lastPurchaseDate: latestDate,
         daysSinceLastPurchase: daysSince,
@@ -187,7 +200,24 @@ export function CustomersView({
     }
 
     return map;
-  }, [customers, sales]);
+  }, [customers, sales, productUnitMap]);
+
+  const formatStatsVolume = (stats?: CustomerCrmStats | null): string => {
+    if (!stats) return formatQuantityByUnit(0, 'pacote');
+    if (stats.productBreakdown.length === 0) {
+      return formatQuantityByUnit(stats.totalPackages, 'pacote');
+    }
+    let kg = 0;
+    let pkg = 0;
+    for (const item of stats.productBreakdown) {
+      if (normalizePricingUnit(item.unitLabel || productUnitMap.get(item.productId)) === 'kg') {
+        kg += item.totalPackages;
+      } else {
+        pkg += item.totalPackages;
+      }
+    }
+    return formatSplitVolume(kg, pkg);
+  };
 
   const currentActorShortName = normalizePartnerDisplayName(actor.name, actor.email) || actor.name;
 
@@ -1207,7 +1237,10 @@ export function CustomersView({
                 const boughtSummary =
                   stats && stats.productBreakdown.length > 0
                     ? stats.productBreakdown
-                        .map((p) => `${p.productName} (${formatPackages(p.totalPackages)})`)
+                        .map(
+                          (p) =>
+                            `${p.productName} (${formatQuantityByUnit(p.totalPackages, p.unitLabel || productUnitMap.get(p.productId))})`
+                        )
                         .join(' · ')
                     : 'Sem compras registradas';
 
@@ -1231,7 +1264,7 @@ export function CustomersView({
                           {formatBRL(stats?.totalSpent || 0)}
                         </p>
                         <p className="font-mono-tabular text-[11px] text-stone-500 dark:text-stone-400">
-                          {stats?.ordersCount || 0} ped. · {formatPackages(stats?.totalPackages || 0)}
+                          {stats?.ordersCount || 0} ped. · {formatStatsVolume(stats)}
                         </p>
                       </div>
                     </div>
@@ -1314,7 +1347,7 @@ export function CustomersView({
                     <th className="py-3 px-4 font-medium">O que Comprou (Cortes)</th>
                     <th className="py-3 px-4 font-medium">Última Compra</th>
                     <th className="py-3 px-4 font-medium text-right">Pedidos</th>
-                    <th className="py-3 px-4 font-medium text-right">Unidades (pacote)</th>
+                    <th className="py-3 px-4 font-medium text-right">Volume Comprado</th>
                     <th className="py-3 px-4 font-medium text-right">Total Comprado</th>
                     <th className="py-3 px-4 font-medium text-right">CRM / Editar</th>
                   </tr>
@@ -1326,7 +1359,10 @@ export function CustomersView({
                     const boughtSummary =
                       stats && stats.productBreakdown.length > 0
                         ? stats.productBreakdown
-                            .map((p) => `${p.productName} (${formatPackages(p.totalPackages)})`)
+                            .map(
+                              (p) =>
+                                `${p.productName} (${formatQuantityByUnit(p.totalPackages, p.unitLabel || productUnitMap.get(p.productId))})`
+                            )
                             .join(' · ')
                         : 'Sem compras registradas';
 
@@ -1410,7 +1446,7 @@ export function CustomersView({
                           {stats?.ordersCount || 0}
                         </td>
                         <td className="py-3.5 px-4 text-right font-mono-tabular text-stone-700 dark:text-stone-300">
-                          {formatPackages(stats?.totalPackages || 0)}
+                          {formatStatsVolume(stats)}
                         </td>
                         <td className="py-3.5 px-4 text-right font-mono-tabular font-semibold text-stone-900 dark:text-stone-100">
                           {formatBRL(stats?.totalSpent || 0)}
@@ -1510,7 +1546,7 @@ export function CustomersView({
                 <div className="p-3.5 rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-950/40 min-w-0">
                   <p className="text-[11px] text-stone-500 dark:text-stone-400">Total Comprado</p>
                   <p className="font-mono-tabular text-sm font-bold text-stone-900 dark:text-stone-100 mt-1 break-words">
-                    {formatPackages(selectedStats.totalPackages)}
+                    {formatStatsVolume(selectedStats)}
                   </p>
                 </div>
                 <div className="p-3.5 rounded-xl border border-stone-200 dark:border-stone-800 bg-stone-50/70 dark:bg-stone-950/40 min-w-0">
@@ -1569,7 +1605,7 @@ export function CustomersView({
                         key={item.id}
                         className="text-[11px] font-medium px-2.5 py-1 rounded-md bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 text-stone-800 dark:text-stone-200 font-mono-tabular"
                       >
-                        {formatPackages(item.packages)} {item.name} · {formatBRL(item.packages * item.unitPrice)}
+                        {formatQuantityByUnit(item.packages, item.unitLabel || productUnitMap.get(item.id))} {item.name} · {formatBRL(item.packages * item.unitPrice)}
                       </span>
                     ))}
                   </div>
@@ -1655,9 +1691,10 @@ export function CustomersView({
                   <div className="space-y-3">
                     {selectedStats.productBreakdown.map((item) => {
                       const sharePct =
-                        selectedStats.totalPackages > 0
-                          ? (item.totalPackages / selectedStats.totalPackages) * 100
+                        selectedStats.totalSpent > 0
+                          ? (item.totalRevenue / selectedStats.totalSpent) * 100
                           : 0;
+                      const itemUnit = item.unitLabel || productUnitMap.get(item.productId);
                       return (
                         <div key={item.productId} className="space-y-1.5">
                           <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs">
@@ -1665,7 +1702,7 @@ export function CustomersView({
                               {item.productName}
                             </span>
                             <span className="font-mono-tabular text-stone-700 dark:text-stone-200 shrink-0">
-                              {formatPackages(item.totalPackages)} · {formatBRL(item.totalRevenue)} (
+                              {formatQuantityByUnit(item.totalPackages, itemUnit)} · {formatBRL(item.totalRevenue)} (
                               {formatPercent(sharePct)})
                             </span>
                           </div>
@@ -1786,7 +1823,11 @@ export function CustomersView({
                       <div key={sale.id} className="p-3.5 text-xs space-y-1">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-semibold text-stone-900 dark:text-stone-100">
-                            {sale.productName} · {formatPackages(sale.quantityKg)}
+                            {sale.productName} ·{' '}
+                            {formatQuantityByUnit(
+                              sale.quantityKg,
+                              sale.unitLabel || productUnitMap.get(sale.productId)
+                            )}
                           </span>
                           <span className="font-mono-tabular font-bold text-stone-900 dark:text-stone-100">
                             {formatBRL(sale.totalRevenue)}

@@ -1,16 +1,17 @@
 import { useState } from 'react';
 import { AlertTriangle, Bell, BellRing, Check, PackagePlus, Volume2, X } from 'lucide-react';
-import { formatKg } from '../../constants/catalogDefaults';
+import { formatQuantityByUnit, normalizePricingUnit } from '../../constants/catalogDefaults';
 import {
   acknowledgeNotification,
   type ActivePartnerActor,
 } from '../../services/firestoreService';
-import type { DashboardTab, StockNotification } from '../../types';
+import type { DashboardTab, PricingUnit, Product, StockNotification } from '../../types';
 
 interface NotificationsPanelProps {
   open: boolean;
   onClose: () => void;
   notifications: StockNotification[];
+  products?: Product[];
   actor: ActivePartnerActor;
   onGoToInventory: (tab: DashboardTab) => void;
   orderAlerts?: {
@@ -25,6 +26,7 @@ export function NotificationsPanel({
   open,
   onClose,
   notifications,
+  products = [],
   actor,
   onGoToInventory,
   orderAlerts,
@@ -33,6 +35,11 @@ export function NotificationsPanel({
   const [ackError, setAckError] = useState<string | null>(null);
 
   if (!open) return null;
+
+  const productUnitMap = new Map<string, PricingUnit>();
+  for (const p of products) {
+    productUnitMap.set(p.id, normalizePricingUnit(p.unitLabel));
+  }
 
   const sorted = [...notifications].sort((a, b) => {
     const order = { unread: 0, acknowledged: 1, resolved: 2 };
@@ -180,8 +187,12 @@ export function NotificationsPanel({
                 </p>
 
                 <div className="flex items-center justify-between text-[11px] text-stone-500 dark:text-stone-400 font-mono-tabular">
-                  <span>Atual: {formatKg(notif.currentStockKg)}</span>
-                  <span>Segurança: {formatKg(notif.minStockKg)}</span>
+                  <span>
+                    Atual: {formatQuantityByUnit(notif.currentStockKg, productUnitMap.get(notif.productId))}
+                  </span>
+                  <span>
+                    Segurança: {formatQuantityByUnit(notif.minStockKg, productUnitMap.get(notif.productId))}
+                  </span>
                 </div>
 
                 {notif.status !== 'resolved' && (

@@ -10,8 +10,10 @@ import {
 } from 'lucide-react';
 import {
   formatBRL,
-  formatKg,
+  formatQuantityByUnit,
   getPaymentMethodLabel,
+  getUnitSuffix,
+  normalizePricingUnit,
   PAYMENT_METHOD_LABELS,
   resolveFallbackImage,
 } from '../../constants/catalogDefaults';
@@ -23,6 +25,7 @@ import {
 import type {
   Customer,
   PaymentMethod,
+  PricingUnit,
   Product,
   Sale,
   StockNotification,
@@ -82,8 +85,17 @@ export function QuickExitAndSalesView({
   } | null>(null);
 
   const activeProducts = useMemo(() => products.filter((p) => p.active), [products]);
+  const productUnitMap = useMemo(() => {
+    const map = new Map<string, PricingUnit>();
+    for (const p of products) {
+      map.set(p.id, normalizePricingUnit(p.unitLabel));
+    }
+    return map;
+  }, [products]);
   const selectedProduct =
     activeProducts.find((p) => p.id === selectedProductId) || activeProducts[0] || null;
+  const selectedUnit = normalizePricingUnit(selectedProduct?.unitLabel);
+  const selectedUnitSuffix = getUnitSuffix(selectedUnit);
 
   const parsedQty = Number(quantityStr.replace(',', '.')) || 0;
   const effectiveUnitPrice = customPriceStr
@@ -108,7 +120,7 @@ export function QuickExitAndSalesView({
     if (selectedProduct.stockKg < parsedQty) {
       setFeedback({
         type: 'error',
-        text: `Estoque insuficiente de ${selectedProduct.name} (saldo: ${formatKg(selectedProduct.stockKg)}).`,
+        text: `Estoque insuficiente de ${selectedProduct.name} (saldo: ${formatQuantityByUnit(selectedProduct.stockKg, selectedUnit)}).`,
       });
       return;
     }
@@ -121,7 +133,7 @@ export function QuickExitAndSalesView({
         if (nextQty > selectedProduct.stockKg) {
           setFeedback({
             type: 'error',
-            text: `Soma no pedido excede o saldo disponível (${formatKg(selectedProduct.stockKg)}).`,
+            text: `Soma no pedido excede o saldo disponível (${formatQuantityByUnit(selectedProduct.stockKg, selectedUnit)}).`,
           });
           return prev;
         }
@@ -181,7 +193,7 @@ export function QuickExitAndSalesView({
       } else {
         setFeedback({
           type: 'success',
-          text: `Saída rápida ${result.orderRef} (${formatKg(parsedQty)} de ${selectedProduct.name}) registrada por ${actor.name}.`,
+          text: `Saída rápida ${result.orderRef} (${formatQuantityByUnit(parsedQty, selectedUnit)} de ${selectedProduct.name}) registrada por ${actor.name}.`,
         });
       }
     } catch (error) {
@@ -353,7 +365,7 @@ export function QuickExitAndSalesView({
                           {product.name}
                         </p>
                         <p className="font-mono-tabular text-xs text-stone-700 dark:text-stone-300 mt-0.5">
-                          {formatBRL(product.pricePerKg)} / pacote
+                          {formatBRL(product.pricePerKg)} / {getUnitSuffix(product.unitLabel)}
                         </p>
                         <p
                           className={`font-mono-tabular text-[11px] mt-0.5 ${
@@ -362,7 +374,7 @@ export function QuickExitAndSalesView({
                               : 'text-stone-500 dark:text-stone-400'
                           }`}
                         >
-                          Saldo: {formatKg(product.stockKg)}
+                          Saldo: {formatQuantityByUnit(product.stockKg, product.unitLabel)}
                         </p>
                       </div>
                     </button>
@@ -375,7 +387,7 @@ export function QuickExitAndSalesView({
               <>
                 <div className="space-y-3">
                   <p className="text-xs font-semibold text-stone-500 dark:text-stone-400 uppercase tracking-wider">
-                    2. Quantidade da Saída — unidades (pacote)
+                    2. Quantidade da Saída — {selectedUnit === 'kg' ? 'peso (kg)' : 'unidades (pacote)'}
                   </p>
                   <div className="grid grid-cols-3 sm:flex sm:flex-wrap gap-2">
                     {PRESET_KG_OPTIONS.map((pct) => (
@@ -389,7 +401,7 @@ export function QuickExitAndSalesView({
                             : 'bg-stone-50 dark:bg-stone-800 text-stone-700 dark:text-stone-200 border-stone-200 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-700'
                         }`}
                       >
-                        {pct} {pct === 1 ? 'pacote' : 'pacotes'}
+                        {formatQuantityByUnit(pct, selectedUnit)}
                       </button>
                     ))}
                   </div>
@@ -397,12 +409,12 @@ export function QuickExitAndSalesView({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
                     <div>
                       <label className="block text-xs font-medium text-stone-600 dark:text-stone-300 mb-1.5">
-                        Quantidade personalizada — unidades (pacote)
+                        Quantidade personalizada — {selectedUnit === 'kg' ? 'peso (kg)' : 'unidades (pacote)'}
                       </label>
                       <input
                         type="number"
-                        step="1"
-                        min="1"
+                        step={selectedUnit === 'kg' ? '0.1' : '1'}
+                        min={selectedUnit === 'kg' ? '0.1' : '1'}
                         value={quantityStr}
                         onChange={(e) => setQuantityStr(e.target.value)}
                         className="w-full min-h-[44px] px-3.5 py-2.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-stone-900 dark:text-stone-100 font-mono-tabular text-sm focus:outline-none focus:ring-2 focus:ring-red-800"
@@ -410,7 +422,7 @@ export function QuickExitAndSalesView({
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-stone-600 dark:text-stone-300 mb-1.5">
-                        Preço unitário negociado (R$/pacote)
+                        Preço unitário negociado (R$/{selectedUnitSuffix})
                       </label>
                       <input
                         type="number"
@@ -508,7 +520,7 @@ export function QuickExitAndSalesView({
                   <div className="flex items-start justify-between gap-3">
                     <span className="text-stone-500 dark:text-stone-400 shrink-0">Corte</span>
                     <span className="font-medium text-stone-900 dark:text-stone-100 text-right min-w-0 break-words">
-                      {selectedProduct.name} ({formatKg(parsedQty)})
+                      {selectedProduct.name} ({formatQuantityByUnit(parsedQty, selectedUnit)})
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-3">
@@ -538,7 +550,7 @@ export function QuickExitAndSalesView({
                           : 'text-stone-700 dark:text-stone-300'
                       }`}
                     >
-                      {formatKg(Math.max(0, selectedProduct.stockKg - parsedQty))}
+                      {formatQuantityByUnit(Math.max(0, selectedProduct.stockKg - parsedQty), selectedUnit)}
                     </span>
                   </div>
                 </div>
@@ -547,7 +559,7 @@ export function QuickExitAndSalesView({
                   parsedQty > 0 && (
                     <p className="text-xs text-amber-700 dark:text-amber-400 flex items-center gap-2">
                       <AlertTriangle className="w-4 h-4 shrink-0" />
-                      Esta saída acionará o alerta automático de estoque mínimo ({formatKg(selectedProduct.minStockKg)}).
+                      Esta saída acionará o alerta automático de estoque mínimo ({formatQuantityByUnit(selectedProduct.minStockKg, selectedUnit)}).
                     </p>
                   )}
 
@@ -598,8 +610,8 @@ export function QuickExitAndSalesView({
                           {line.product.name}
                         </p>
                         <p className="font-mono-tabular text-stone-500 dark:text-stone-400">
-                          {formatKg(line.quantityKg)} ×{' '}
-                          {formatBRL(line.customUnitPricePerKg ?? line.product.pricePerKg)}
+                          {formatQuantityByUnit(line.quantityKg, line.product.unitLabel)} ×{' '}
+                          {formatBRL(line.customUnitPricePerKg ?? line.product.pricePerKg)}/{getUnitSuffix(line.product.unitLabel)}
                         </p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
@@ -658,7 +670,9 @@ export function QuickExitAndSalesView({
           <>
             {/* Mobile Card List */}
             <div className="md:hidden divide-y divide-stone-100 dark:divide-stone-800">
-              {sales.slice(0, 25).map((sale) => (
+              {sales.slice(0, 25).map((sale) => {
+                const saleUnit = sale.unitLabel || productUnitMap.get(sale.productId);
+                return (
                 <div key={sale.id} className="p-4 space-y-2.5 text-xs">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -685,11 +699,12 @@ export function QuickExitAndSalesView({
                       {sale.customerName} · {getPaymentMethodLabel(sale.paymentMethod)}
                     </span>
                     <span className="font-mono-tabular text-stone-700 dark:text-stone-300 shrink-0">
-                      {formatKg(sale.quantityKg)} · Por {sale.performedByName}
+                      {formatQuantityByUnit(sale.quantityKg, saleUnit)} · Por {sale.performedByName}
                     </span>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* Desktop Table */}
@@ -707,7 +722,9 @@ export function QuickExitAndSalesView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
-                  {sales.slice(0, 25).map((sale) => (
+                  {sales.slice(0, 25).map((sale) => {
+                    const saleUnit = sale.unitLabel || productUnitMap.get(sale.productId);
+                    return (
                     <tr
                       key={sale.id}
                       className="hover:bg-stone-50/70 dark:hover:bg-stone-800/40 transition-colors"
@@ -733,7 +750,7 @@ export function QuickExitAndSalesView({
                         {sale.performedByName}
                       </td>
                       <td className="py-3 px-4 text-right font-mono-tabular text-stone-800 dark:text-stone-200">
-                        {formatKg(sale.quantityKg)}
+                        {formatQuantityByUnit(sale.quantityKg, saleUnit)}
                       </td>
                       <td className="py-3 px-4 text-right font-mono-tabular font-semibold text-stone-900 dark:text-stone-100">
                         {formatBRL(sale.totalRevenue)}
@@ -742,7 +759,8 @@ export function QuickExitAndSalesView({
                         {formatBRL(sale.profit)}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

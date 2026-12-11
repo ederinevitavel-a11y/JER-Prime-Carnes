@@ -2,11 +2,14 @@ import { useMemo, useState } from 'react';
 import { Download, FileDown, Printer } from 'lucide-react';
 import {
   formatBRL,
-  formatKg,
   formatPercent,
+  formatQuantityByUnit,
+  formatSplitVolume,
   getMonthLabel,
+  getUnitSuffix,
+  normalizePricingUnit,
 } from '../../constants/catalogDefaults';
-import type { Product, Sale } from '../../types';
+import type { PricingUnit, Product, Sale } from '../../types';
 import { exportMonthlyReportPdf } from '../../utils/pdfReportExporter';
 import { MonthlyRevenueProfitChart, type MonthlyChartPoint } from './DynamicCharts';
 
@@ -19,6 +22,7 @@ interface MonthlyReportsViewProps {
 interface ProductReportRow {
   productId: string;
   productName: string;
+  unitLabel: PricingUnit;
   salesCount: number;
   kgSold: number;
   revenue: number;
@@ -46,6 +50,14 @@ export function MonthlyReportsView({ products, sales, issuedBy }: MonthlyReports
     [sales, selectedMonth]
   );
 
+  const productUnitMap = useMemo(() => {
+    const map = new Map<string, PricingUnit>();
+    for (const p of products) {
+      map.set(p.id, normalizePricingUnit(p.unitLabel));
+    }
+    return map;
+  }, [products]);
+
   const productRows: ProductReportRow[] = useMemo(() => {
     const map = new Map<string, ProductReportRow>();
 
@@ -53,6 +65,7 @@ export function MonthlyReportsView({ products, sales, issuedBy }: MonthlyReports
       map.set(p.id, {
         productId: p.id,
         productName: p.name,
+        unitLabel: normalizePricingUnit(p.unitLabel),
         salesCount: 0,
         kgSold: 0,
         revenue: 0,
@@ -65,9 +78,11 @@ export function MonthlyReportsView({ products, sales, issuedBy }: MonthlyReports
     }
 
     for (const s of monthSales) {
+      const unit = normalizePricingUnit(s.unitLabel || productUnitMap.get(s.productId));
       const existing = map.get(s.productId) || {
         productId: s.productId,
         productName: s.productName,
+        unitLabel: unit,
         salesCount: 0,
         kgSold: 0,
         revenue: 0,
@@ -92,18 +107,28 @@ export function MonthlyReportsView({ products, sales, issuedBy }: MonthlyReports
         avgPricePerKg: row.kgSold > 0 ? row.revenue / row.kgSold : 0,
       }))
       .sort((a, b) => b.revenue - a.revenue);
-  }, [products, monthSales]);
+  }, [products, monthSales, productUnitMap]);
 
   const totals = useMemo(() => {
     return productRows.reduce(
       (acc, r) => ({
         salesCount: acc.salesCount + r.salesCount,
         kgSold: acc.kgSold + r.kgSold,
+        soldKgOnly: acc.soldKgOnly + (r.unitLabel === 'kg' ? r.kgSold : 0),
+        soldPkgOnly: acc.soldPkgOnly + (r.unitLabel === 'pacote' ? r.kgSold : 0),
         revenue: acc.revenue + r.revenue,
         cost: acc.cost + r.cost,
         profit: acc.profit + r.profit,
       }),
-      { salesCount: 0, kgSold: 0, revenue: 0, cost: 0, profit: 0 }
+      {
+        salesCount: 0,
+        kgSold: 0,
+        soldKgOnly: 0,
+        soldPkgOnly: 0,
+        revenue: 0,
+        cost: 0,
+        profit: 0,
+      }
     );
   }, [productRows]);
 
@@ -114,6 +139,8 @@ export function MonthlyReportsView({ products, sales, issuedBy }: MonthlyReports
     cost: r.cost,
     profit: r.profit,
     kg: r.kgSold,
+    kgOnly: r.unitLabel === 'kg' ? r.kgSold : 0,
+    pkgOnly: r.unitLabel === 'pacote' ? r.kgSold : 0,
   }));
 
   const escapeCsvCell = (value: string | number): string => {
@@ -126,14 +153,15 @@ export function MonthlyReportsView({ products, sales, issuedBy }: MonthlyReports
     const header = [
       'Mes',
       'Produto',
+      'Unidade',
       'Vendas',
-      'Pacotes Vendidos',
+      'Volume Vendido',
       'Receita Bruta (BRL)',
       'Custo Total (BRL)',
       'Lucro Liquido (BRL)',
       'Margem (%)',
-      'Preco Medio/pacote (BRL)',
-      'Estoque Atual (pacotes)',
+      'Preco Medio/Unid. (BRL)',
+      'Estoque Atual',
     ]
       .map(escapeCsvCell)
       .join(';');
@@ -142,6 +170,7 @@ export function MonthlyReportsView({ products, sales, issuedBy }: MonthlyReports
       [
         selectedMonth,
         r.productName,
+        r.unitLabel === 'kg' ? 'kg' : 'pacote',
         r.salesCount,
         r.kgSold.toFixed(2).replace('.', ','),
         r.revenue.toFixed(2).replace('.', ','),
@@ -273,7 +302,7 @@ export function MonthlyReportsView({ products, sales, issuedBy }: MonthlyReports
                     {row.productName}
                   </p>
                   <p className="font-mono-tabular text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
-                    {row.salesCount} vendas · {formatKg(row.kgSold)} vendidos
+                    {row.salesCount} vendas · {formatQuantityByUnit(row.kgSold, row.unitLabel)} vendidos
                   </p>
                 </div>
                 <span className="font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
@@ -297,13 +326,13 @@ export function MonthlyReportsView({ products, sales, issuedBy }: MonthlyReports
                 <div>
                   <p className="text-[11px] text-stone-400">Custo · Preço Médio</p>
                   <p className="font-mono-tabular text-stone-600 dark:text-stone-300">
-                    {formatBRL(row.cost)} · {row.salesCount > 0 ? formatBRL(row.avgPricePerKg) : '—'}
+                    {formatBRL(row.cost)} · {row.salesCount > 0 ? `${formatBRL(row.avgPricePerKg)}/${getUnitSuffix(row.unitLabel)}` : '—'}
                   </p>
                 </div>
                 <div>
                   <p className="text-[11px] text-stone-400">Saldo Atual</p>
                   <p className="font-mono-tabular text-stone-700 dark:text-stone-200">
-                    {formatKg(row.currentStockKg)}
+                    {formatQuantityByUnit(row.currentStockKg, row.unitLabel)}
                   </p>
                 </div>
               </div>
@@ -317,7 +346,7 @@ export function MonthlyReportsView({ products, sales, issuedBy }: MonthlyReports
                 Total Consolidado ({totals.salesCount} ops.)
               </span>
               <span className="font-mono-tabular font-semibold text-stone-800 dark:text-stone-200">
-                {formatKg(totals.kgSold)}
+                {formatSplitVolume(totals.soldKgOnly, totals.soldPkgOnly)}
               </span>
             </div>
             <div className="grid grid-cols-2 gap-2.5 pt-1">
@@ -352,8 +381,8 @@ export function MonthlyReportsView({ products, sales, issuedBy }: MonthlyReports
               <tr>
                 <th className="py-3 px-4 font-medium">Produto</th>
                 <th className="py-3 px-4 font-medium text-right">Vendas</th>
-                <th className="py-3 px-4 font-medium text-right">Unidades (pacote)</th>
-                <th className="py-3 px-4 font-medium text-right">Preço Médio/pacote</th>
+                <th className="py-3 px-4 font-medium text-right">Volume Vendido</th>
+                <th className="py-3 px-4 font-medium text-right">Preço Médio</th>
                 <th className="py-3 px-4 font-medium text-right">Receita Bruta</th>
                 <th className="py-3 px-4 font-medium text-right">Custo</th>
                 <th className="py-3 px-4 font-medium text-right">Lucro Líquido</th>
@@ -374,10 +403,10 @@ export function MonthlyReportsView({ products, sales, issuedBy }: MonthlyReports
                     {row.salesCount}
                   </td>
                   <td className="py-3.5 px-4 text-right font-mono-tabular text-stone-800 dark:text-stone-200">
-                    {formatKg(row.kgSold)}
+                    {formatQuantityByUnit(row.kgSold, row.unitLabel)}
                   </td>
                   <td className="py-3.5 px-4 text-right font-mono-tabular text-stone-600 dark:text-stone-300">
-                    {row.salesCount > 0 ? formatBRL(row.avgPricePerKg) : '—'}
+                    {row.salesCount > 0 ? `${formatBRL(row.avgPricePerKg)}/${getUnitSuffix(row.unitLabel)}` : '—'}
                   </td>
                   <td className="py-3.5 px-4 text-right font-mono-tabular font-semibold text-stone-900 dark:text-stone-100">
                     {formatBRL(row.revenue)}
@@ -392,7 +421,7 @@ export function MonthlyReportsView({ products, sales, issuedBy }: MonthlyReports
                     {formatPercent(row.marginPct)}
                   </td>
                   <td className="py-3.5 px-4 text-right font-mono-tabular text-stone-600 dark:text-stone-300">
-                    {formatKg(row.currentStockKg)}
+                    {formatQuantityByUnit(row.currentStockKg, row.unitLabel)}
                   </td>
                 </tr>
               ))}
@@ -406,7 +435,7 @@ export function MonthlyReportsView({ products, sales, issuedBy }: MonthlyReports
                   {totals.salesCount}
                 </td>
                 <td className="py-3.5 px-4 text-right font-mono-tabular text-stone-900 dark:text-stone-100">
-                  {formatKg(totals.kgSold)}
+                  {formatSplitVolume(totals.soldKgOnly, totals.soldPkgOnly)}
                 </td>
                 <td className="py-3.5 px-4 text-right font-mono-tabular text-stone-500">
                   —

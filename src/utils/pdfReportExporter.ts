@@ -2,16 +2,20 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
   formatBRL,
-  formatKg,
   formatPercent,
+  formatQuantityByUnit,
+  formatSplitVolume,
   getMonthLabel,
   getPaymentMethodLabel,
+  getUnitShortSuffix,
+  normalizePricingUnit,
 } from '../constants/catalogDefaults';
-import type { Product, Sale } from '../types';
+import type { PricingUnit, Product, Sale } from '../types';
 
 export interface MonthlyProductPerformanceRow {
   productId: string;
   productName: string;
+  unitLabel: PricingUnit;
   salesCount: number;
   kgSold: number;
   revenue: number;
@@ -46,12 +50,16 @@ export function computeMonthlyProductRows(
   products: Product[],
   monthSales: Sale[]
 ): MonthlyProductPerformanceRow[] {
+  const unitMap = new Map<string, PricingUnit>();
   const map = new Map<string, MonthlyProductPerformanceRow>();
 
   for (const p of products) {
+    const unit = normalizePricingUnit(p.unitLabel);
+    unitMap.set(p.id, unit);
     map.set(p.id, {
       productId: p.id,
       productName: p.name,
+      unitLabel: unit,
       salesCount: 0,
       kgSold: 0,
       revenue: 0,
@@ -64,9 +72,11 @@ export function computeMonthlyProductRows(
   }
 
   for (const s of monthSales) {
+    const unit = normalizePricingUnit(s.unitLabel || unitMap.get(s.productId));
     const existing = map.get(s.productId) || {
       productId: s.productId,
       productName: s.productName,
+      unitLabel: unit,
       salesCount: 0,
       kgSold: 0,
       revenue: 0,
@@ -101,21 +111,42 @@ export function exportMonthlyReportPdf({
 }: ExportMonthlyPdfParams): void {
   const monthSales = sales.filter((s) => s.saleMonth === selectedMonth);
   const productRows = computeMonthlyProductRows(products, monthSales);
+  const unitMap = new Map<string, PricingUnit>();
+  for (const p of products) {
+    unitMap.set(p.id, normalizePricingUnit(p.unitLabel));
+  }
 
   const totals = productRows.reduce(
     (acc, r) => ({
       salesCount: acc.salesCount + r.salesCount,
       kgSold: acc.kgSold + r.kgSold,
+      soldKgOnly: acc.soldKgOnly + (r.unitLabel === 'kg' ? r.kgSold : 0),
+      soldPkgOnly: acc.soldPkgOnly + (r.unitLabel === 'pacote' ? r.kgSold : 0),
       revenue: acc.revenue + r.revenue,
       cost: acc.cost + r.cost,
       profit: acc.profit + r.profit,
     }),
-    { salesCount: 0, kgSold: 0, revenue: 0, cost: 0, profit: 0 }
+    {
+      salesCount: 0,
+      kgSold: 0,
+      soldKgOnly: 0,
+      soldPkgOnly: 0,
+      revenue: 0,
+      cost: 0,
+      profit: 0,
+    }
   );
 
   const margin = totals.revenue > 0 ? (totals.profit / totals.revenue) * 100 : 0;
-  const avgTicketPerPkg = totals.kgSold > 0 ? totals.revenue / totals.kgSold : 0;
-  const totalStockKg = products.reduce((acc, p) => acc + p.stockKg, 0);
+  const avgTicketPerOp = totals.salesCount > 0 ? totals.revenue / totals.salesCount : 0;
+  const stockKgOnly = products.reduce(
+    (acc, p) => acc + (normalizePricingUnit(p.unitLabel) === 'kg' ? p.stockKg : 0),
+    0
+  );
+  const stockPkgOnly = products.reduce(
+    (acc, p) => acc + (normalizePricingUnit(p.unitLabel) === 'pacote' ? p.stockKg : 0),
+    0
+  );
   const stockCostValue = products.reduce((acc, p) => acc + p.stockKg * p.costPerKg, 0);
   const stockSaleValue = products.reduce((acc, p) => acc + p.stockKg * p.pricePerKg, 0);
 
@@ -188,8 +219,8 @@ export function exportMonthlyReportPdf({
     },
     {
       label: 'Saídas no Mês',
-      value: pdfText(formatKg(totals.kgSold)),
-      sub: pdfText(`Ticket médio/pacote: ${formatBRL(avgTicketPerPkg)}`),
+      value: pdfText(formatSplitVolume(totals.soldKgOnly, totals.soldPkgOnly)),
+      sub: pdfText(`Ticket médio/venda: ${formatBRL(avgTicketPerOp)}`),
       accent: [153, 27, 27] as const,
     },
     {
@@ -204,7 +235,7 @@ export function exportMonthlyReportPdf({
     },
     {
       label: 'Estoque Atual (Câmara Fria)',
-      value: pdfText(formatKg(totalStockKg)),
+      value: pdfText(formatSplitVolume(stockKgOnly, stockPkgOnly)),
       sub: pdfText(`Potencial de venda: ${formatBRL(stockSaleValue)}`),
       accent: [28, 25, 23] as const,
     },
@@ -278,7 +309,7 @@ export function exportMonthlyReportPdf({
         [
           'Corte Nobre',
           'Vendas',
-          'Pacotes',
+          'Volume',
           'Preço Médio',
           'Receita Bruta',
           'Custo',
@@ -290,25 +321,27 @@ export function exportMonthlyReportPdf({
       body: productRows.map((r) => [
         pdfText(r.productName),
         String(r.salesCount),
-        pdfText(formatKg(r.kgSold)),
-        r.salesCount > 0 ? pdfText(formatBRL(r.avgPricePerKg)) : '-',
+        pdfText(formatQuantityByUnit(r.kgSold, r.unitLabel)),
+        r.salesCount > 0
+          ? pdfText(`${formatBRL(r.avgPricePerKg)}/${getUnitShortSuffix(r.unitLabel)}`)
+          : '-',
         pdfText(formatBRL(r.revenue)),
         pdfText(formatBRL(r.cost)),
         pdfText(formatBRL(r.profit)),
         pdfText(formatPercent(r.marginPct)),
-        pdfText(formatKg(r.currentStockKg)),
+        pdfText(formatQuantityByUnit(r.currentStockKg, r.unitLabel)),
       ]),
       foot: [
         [
           'Total Consolidado',
           String(totals.salesCount),
-          pdfText(formatKg(totals.kgSold)),
+          pdfText(formatSplitVolume(totals.soldKgOnly, totals.soldPkgOnly)),
           '-',
           pdfText(formatBRL(totals.revenue)),
           pdfText(formatBRL(totals.cost)),
           pdfText(formatBRL(totals.profit)),
           pdfText(formatPercent(margin)),
-          pdfText(formatKg(totalStockKg)),
+          pdfText(formatSplitVolume(stockKgOnly, stockPkgOnly)),
         ],
       ],
       styles: {
@@ -353,18 +386,21 @@ export function exportMonthlyReportPdf({
     // Section 3: Payment Methods Summary
     const paymentMap = new Map<
       string,
-      { label: string; count: number; kg: number; revenue: number }
+      { label: string; count: number; kgOnly: number; pkgOnly: number; revenue: number }
     >();
     for (const s of monthSales) {
       const label = getPaymentMethodLabel(s.paymentMethod);
+      const unit = normalizePricingUnit(s.unitLabel || unitMap.get(s.productId));
       const prev = paymentMap.get(s.paymentMethod) || {
         label,
         count: 0,
-        kg: 0,
+        kgOnly: 0,
+        pkgOnly: 0,
         revenue: 0,
       };
       prev.count += 1;
-      prev.kg += s.quantityKg;
+      if (unit === 'kg') prev.kgOnly += s.quantityKg;
+      else prev.pkgOnly += s.quantityKg;
       prev.revenue += s.totalRevenue;
       paymentMap.set(s.paymentMethod, prev);
     }
@@ -387,11 +423,11 @@ export function exportMonthlyReportPdf({
       autoTable(doc, {
         startY: cursorY,
         margin: { left: marginX, right: marginX },
-        head: [['Forma de Pagamento', 'Operações', 'Pacotes', 'Receita Bruta', 'Participação']],
+        head: [['Forma de Pagamento', 'Operações', 'Volume', 'Receita Bruta', 'Participação']],
         body: paymentRows.map((p) => [
           pdfText(p.label),
           String(p.count),
-          pdfText(formatKg(p.kg)),
+          pdfText(formatSplitVolume(p.kgOnly, p.pkgOnly)),
           pdfText(formatBRL(p.revenue)),
           pdfText(
             formatPercent(totals.revenue > 0 ? (p.revenue / totals.revenue) * 100 : 0)
@@ -467,13 +503,14 @@ export function exportMonthlyReportPdf({
         body: sortedSales.map((s) => {
           const [y, m, d] = (s.saleDate || '').split('-');
           const dateBr = y && m && d ? `${d}/${m}/${y}` : s.saleDate;
+          const unit = s.unitLabel || unitMap.get(s.productId);
           return [
             pdfText(dateBr),
             pdfText(s.customerName || 'Consumidor Avulso'),
             pdfText(s.productName),
             s.saleType === 'quick_exit' ? 'Saída Rápida' : 'Venda',
             pdfText(getPaymentMethodLabel(s.paymentMethod)),
-            pdfText(formatKg(s.quantityKg)),
+            pdfText(formatQuantityByUnit(s.quantityKg, unit)),
             pdfText(formatBRL(s.totalRevenue)),
             pdfText(formatBRL(s.profit)),
             pdfText(s.performedByName),

@@ -124,6 +124,7 @@
         },
         "unitLabel": {
           "type": "string",
+          "enum": ["pacote", "kg"],
           "maxLength": 20
         },
         "origin": {
@@ -219,6 +220,11 @@
         },
         "pricePerKg": {
           "type": "number"
+        },
+        "unitLabel": {
+          "type": "string",
+          "enum": ["pacote", "kg"],
+          "maxLength": 20
         },
         "supplier": {
           "type": "string",

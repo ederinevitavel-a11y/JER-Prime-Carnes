@@ -1,9 +1,10 @@
 import {
   formatBRL,
-  formatPackages,
+  formatQuantityByUnit,
+  getUnitSuffix,
   normalizePartnerDisplayName,
 } from '../constants/catalogDefaults';
-import type { Customer, CustomerFeedback, Product, Sale } from '../types';
+import type { Customer, CustomerFeedback, PricingUnit, Product, Sale } from '../types';
 
 export type OfferCategory =
   | 'recovery'
@@ -20,6 +21,7 @@ export interface CustomerProductBreakdownItem {
   totalPackages: number;
   totalRevenue: number;
   ordersCount: number;
+  unitLabel?: PricingUnit;
 }
 
 export interface CustomerCrmMetrics {
@@ -44,7 +46,13 @@ export interface CrmOfferSuggestion {
   offerTitle: string;
   offerSummary: string;
   crmReason: string;
-  recommendedProducts: { id: string; name: string; packages: number; unitPrice: number }[];
+  recommendedProducts: {
+    id: string;
+    name: string;
+    packages: number;
+    unitPrice: number;
+    unitLabel?: PricingUnit;
+  }[];
   suggestedValue: number;
   stockStatusText: string;
   hasInStockProducts: boolean;
@@ -127,7 +135,7 @@ export function buildCustomerOfferSuggestion(
       ) || favoriteProduct;
     const recPkgs = isB2B ? 4 : 2;
     const suggestedValue = recPkgs * targetProduct.pricePerKg;
-    const msg = `Olá ${firstName}, ${senderIntro}! Agradecemos muito pelo seu feedback sobre ${lowRatingFeedback.purchasedCut || 'seu último pedido'}. Separamos um lote recém-chegado e bem selecionado de ${targetProduct.name} e queremos oferecer uma condição especial para você experimentar nossa nova remessa. Posso reservar ${formatPackages(recPkgs)} para você?`;
+    const msg = `Olá ${firstName}, ${senderIntro}! Agradecemos muito pelo seu feedback sobre ${lowRatingFeedback.purchasedCut || 'seu último pedido'}. Separamos um lote recém-chegado e bem selecionado de ${targetProduct.name} e queremos oferecer uma condição especial para você experimentar nossa nova remessa. Posso reservar ${formatQuantityByUnit(recPkgs, targetProduct.unitLabel)} para você?`;
 
     return {
       id: `offer_${customer.id}_recovery`,
@@ -138,7 +146,7 @@ export function buildCustomerOfferSuggestion(
       priorityLabel: 'Prioridade Alta',
       score: 98,
       offerTitle: `Atendimento VIP + ${targetProduct.name}`,
-      offerSummary: `Revisão cuidadosa com ${formatPackages(recPkgs)} de ${targetProduct.name} de lote selecionado.`,
+      offerSummary: `Revisão cuidadosa com ${formatQuantityByUnit(recPkgs, targetProduct.unitLabel)} de ${targetProduct.name} de lote selecionado.`,
       crmReason: `Avaliação ${lowRatingFeedback.rating}/5 registrada na vitrine (${lowRatingFeedback.purchasedCut || 'atendimento'}).`,
       recommendedProducts: [
         {
@@ -146,12 +154,13 @@ export function buildCustomerOfferSuggestion(
           name: targetProduct.name,
           packages: recPkgs,
           unitPrice: targetProduct.pricePerKg,
+          unitLabel: targetProduct.unitLabel,
         },
       ],
       suggestedValue,
       stockStatusText:
         targetProduct.stockKg > 0
-          ? `${formatPackages(targetProduct.stockKg)} em estoque`
+          ? `${formatQuantityByUnit(targetProduct.stockKg, targetProduct.unitLabel)} em estoque`
           : 'Sem estoque atual',
       hasInStockProducts: targetProduct.stockKg > 0,
       ownerPartnerName,
@@ -176,12 +185,14 @@ export function buildCustomerOfferSuggestion(
             name: favoriteProduct.name,
             packages: avgPackagesPerOrder,
             unitPrice: favoriteProduct.pricePerKg,
+            unitLabel: favoriteProduct.unitLabel,
           },
           {
             id: complementaryProduct.id,
             name: complementaryProduct.name,
             packages: 1,
             unitPrice: complementaryProduct.pricePerKg,
+            unitLabel: complementaryProduct.unitLabel,
           },
         ]
       : [
@@ -190,6 +201,7 @@ export function buildCustomerOfferSuggestion(
             name: favoriteProduct.name,
             packages: avgPackagesPerOrder,
             unitPrice: favoriteProduct.pricePerKg,
+            unitLabel: favoriteProduct.unitLabel,
           },
         ];
 
@@ -198,16 +210,20 @@ export function buildCustomerOfferSuggestion(
       0
     );
 
+    const favQtyText = formatQuantityByUnit(avgPackagesPerOrder, favoriteProduct.unitLabel);
+    const compOneText = hasSecondCut
+      ? formatQuantityByUnit(1, complementaryProduct.unitLabel)
+      : '';
     const urgent = stats.daysSinceLastPurchase >= 25;
     const offerTitle = hasSecondCut
       ? `Recompra ${favoriteProduct.name} + ${complementaryProduct.name}`
       : isB2B
-        ? `Reposição ${customer.segment}: ${formatPackages(avgPackagesPerOrder)} de ${favoriteProduct.name}`
-        : `Recompra ${favoriteProduct.name} (${formatPackages(avgPackagesPerOrder)})`;
+        ? `Reposição ${customer.segment}: ${favQtyText} de ${favoriteProduct.name}`
+        : `Recompra ${favoriteProduct.name} (${favQtyText})`;
 
     const msg = hasSecondCut
-      ? `Olá ${firstName}, tudo bem? ${senderIntro}! Faz ${stats.daysSinceLastPurchase} dias desde seu último pedido de ${favoriteProduct.name} e acabou de chegar lote fresco na câmara fria. Se quiser aproveitar, consigo separar ${formatPackages(avgPackagesPerOrder)} de ${favoriteProduct.name} + 1 pacote de ${complementaryProduct.name} para completar o churrasco por ${formatBRL(suggestedValue)}. Posso reservar?`
-      : `Olá ${firstName}, tudo bem? ${senderIntro}! Notamos que seu último pedido de ${favoriteProduct.name} foi há ${stats.daysSinceLastPurchase} dias. Chegou remessa nova com marmoreio excelente — quer que a gente separe ${formatPackages(avgPackagesPerOrder)} (${formatBRL(suggestedValue)}) para entrega?`;
+      ? `Olá ${firstName}, tudo bem? ${senderIntro}! Faz ${stats.daysSinceLastPurchase} dias desde seu último pedido de ${favoriteProduct.name} e acabou de chegar lote fresco na câmara fria. Se quiser aproveitar, consigo separar ${favQtyText} de ${favoriteProduct.name} + ${compOneText} de ${complementaryProduct.name} para completar o churrasco por ${formatBRL(suggestedValue)}. Posso reservar?`
+      : `Olá ${firstName}, tudo bem? ${senderIntro}! Notamos que seu último pedido de ${favoriteProduct.name} foi há ${stats.daysSinceLastPurchase} dias. Chegou remessa nova com marmoreio excelente — quer que a gente separe ${favQtyText} (${formatBRL(suggestedValue)}) para entrega?`;
 
     return {
       id: `offer_${customer.id}_reactivation`,
@@ -219,12 +235,12 @@ export function buildCustomerOfferSuggestion(
       score: (urgent ? 90 : 78) + Math.min(10, stats.ordersCount * 2),
       offerTitle,
       offerSummary: hasSecondCut
-        ? `${formatPackages(avgPackagesPerOrder)} do corte favorito + 1 pacote de ${complementaryProduct.name} para elevar o ticket.`
-        : `Reposição no volume habitual do cliente (${formatPackages(avgPackagesPerOrder)} de ${favoriteProduct.name}).`,
-      crmReason: `Última compra há ${stats.daysSinceLastPurchase} dias · Favorito: ${favoriteBreakdown?.productName || favoriteProduct.name} (${formatPackages(favoriteBreakdown?.totalPackages || 0)}).`,
+        ? `${favQtyText} do corte favorito + ${compOneText} de ${complementaryProduct.name} para elevar o ticket.`
+        : `Reposição no volume habitual do cliente (${favQtyText} de ${favoriteProduct.name}).`,
+      crmReason: `Última compra há ${stats.daysSinceLastPurchase} dias · Favorito: ${favoriteBreakdown?.productName || favoriteProduct.name} (${formatQuantityByUnit(favoriteBreakdown?.totalPackages || 0, favoriteBreakdown?.unitLabel || favoriteProduct.unitLabel)}).`,
       recommendedProducts,
       suggestedValue,
-      stockStatusText: `${formatPackages(favoriteProduct.stockKg)} de ${favoriteProduct.name} em estoque`,
+      stockStatusText: `${formatQuantityByUnit(favoriteProduct.stockKg, favoriteProduct.unitLabel)} de ${favoriteProduct.name} em estoque`,
       hasInStockProducts: favoriteProduct.stockKg > 0,
       ownerPartnerName,
       whatsappMessage: msg,
@@ -235,18 +251,21 @@ export function buildCustomerOfferSuggestion(
   // 3. Cross-sell when customer bought only 1 cut so far and complementary cut is in stock
   if (stats.ordersCount > 0 && complementaryProduct && complementaryProduct.stockKg > 0) {
     const comboBasePkgs = isB2B ? 3 : 1;
+    const compQty = isB2B ? 2 : 1;
     const recommendedProducts = [
       {
         id: favoriteProduct.id,
         name: favoriteProduct.name,
         packages: comboBasePkgs,
         unitPrice: favoriteProduct.pricePerKg,
+        unitLabel: favoriteProduct.unitLabel,
       },
       {
         id: complementaryProduct.id,
         name: complementaryProduct.name,
-        packages: isB2B ? 2 : 1,
+        packages: compQty,
         unitPrice: complementaryProduct.pricePerKg,
+        unitLabel: complementaryProduct.unitLabel,
       },
     ];
     const suggestedValue = recommendedProducts.reduce(
@@ -258,7 +277,7 @@ export function buildCustomerOfferSuggestion(
       ? ` Vi também sua avaliação ${positiveFeedback.rating}/5 — obrigado pela confiança!`
       : '';
 
-    const msg = `Olá ${firstName}, tudo bem? ${senderIntro}!${feedbackNote} Como você já curte nosso ${favoriteProduct.name}, queremos sugerir experimentar também o ${complementaryProduct.name}, que está com marmoreio e capa de gordura impecáveis nesta semana. Monte seu combo com ${formatPackages(comboBasePkgs)} de ${favoriteProduct.name} + ${formatPackages(isB2B ? 2 : 1)} de ${complementaryProduct.name} por ${formatBRL(suggestedValue)}. Vamos separar?`;
+    const msg = `Olá ${firstName}, tudo bem? ${senderIntro}!${feedbackNote} Como você já curte nosso ${favoriteProduct.name}, queremos sugerir experimentar também o ${complementaryProduct.name}, que está com marmoreio e capa de gordura impecáveis nesta semana. Monte seu combo com ${formatQuantityByUnit(comboBasePkgs, favoriteProduct.unitLabel)} de ${favoriteProduct.name} + ${formatQuantityByUnit(compQty, complementaryProduct.unitLabel)} de ${complementaryProduct.name} por ${formatBRL(suggestedValue)}. Vamos separar?`;
 
     return {
       id: `offer_${customer.id}_cross_sell`,
@@ -273,7 +292,7 @@ export function buildCustomerOfferSuggestion(
       crmReason: `${stats.ordersCount} pedido(s) concentrados em ${favoriteProduct.name} e ainda não comprou ${complementaryProduct.name}.`,
       recommendedProducts,
       suggestedValue,
-      stockStatusText: `${formatPackages(complementaryProduct.stockKg)} de ${complementaryProduct.name} disponíveis`,
+      stockStatusText: `${formatQuantityByUnit(complementaryProduct.stockKg, complementaryProduct.unitLabel)} de ${complementaryProduct.name} disponíveis`,
       hasInStockProducts: true,
       ownerPartnerName,
       whatsappMessage: msg,
@@ -305,12 +324,14 @@ export function buildCustomerOfferSuggestion(
             name: primary.name,
             packages: isB2B ? 3 : 1,
             unitPrice: primary.pricePerKg,
+            unitLabel: primary.unitLabel,
           },
           {
             id: secondary.id,
             name: secondary.name,
             packages: isB2B ? 3 : 1,
             unitPrice: secondary.pricePerKg,
+            unitLabel: secondary.unitLabel,
           },
         ]
       : [
@@ -319,6 +340,7 @@ export function buildCustomerOfferSuggestion(
             name: primary.name,
             packages: isB2B ? 4 : 2,
             unitPrice: primary.pricePerKg,
+            unitLabel: primary.unitLabel,
           },
         ];
 
@@ -327,13 +349,18 @@ export function buildCustomerOfferSuggestion(
       0
     );
 
+    const primaryQtyText = formatQuantityByUnit(recommendedProducts[0].packages, primary.unitLabel);
+    const secondaryQtyText = secondary
+      ? formatQuantityByUnit(recommendedProducts[1].packages, secondary.unitLabel)
+      : '';
+
     const offerTitle = secondary
       ? `Kit Boas-Vindas: ${primary.name} + ${secondary.name}`
-      : `1º Pedido: ${primary.name} (${formatPackages(recommendedProducts[0].packages)})`;
+      : `1º Pedido: ${primary.name} (${primaryQtyText})`;
 
     const msg = secondary
-      ? `Olá ${firstName}, tudo bem? ${senderIntro}! ${feedbackCutHint ? `Recebemos seu contato pela vitrine sobre ${feedbackCutHint} e ` : ''}preparamos uma sugestão de Kit Inicial com ${formatPackages(recommendedProducts[0].packages)} de ${primary.name} + ${formatPackages(recommendedProducts[1].packages)} de ${secondary.name} por ${formatBRL(suggestedValue)}. Quer garantir para o próximo churrasco?`
-      : `Olá ${firstName}, tudo bem? ${senderIntro}! Temos lote novo de ${primary.name} selecionado na câmara fria por ${formatBRL(primary.pricePerKg)}/pacote. Posso separar ${formatPackages(recommendedProducts[0].packages)} (${formatBRL(suggestedValue)}) para seu primeiro pedido?`;
+      ? `Olá ${firstName}, tudo bem? ${senderIntro}! ${feedbackCutHint ? `Recebemos seu contato pela vitrine sobre ${feedbackCutHint} e ` : ''}preparamos uma sugestão de Kit Inicial com ${primaryQtyText} de ${primary.name} + ${secondaryQtyText} de ${secondary.name} por ${formatBRL(suggestedValue)}. Quer garantir para o próximo churrasco?`
+      : `Olá ${firstName}, tudo bem? ${senderIntro}! Temos lote novo de ${primary.name} selecionado na câmara fria por ${formatBRL(primary.pricePerKg)}/${getUnitSuffix(primary.unitLabel)}. Posso separar ${primaryQtyText} (${formatBRL(suggestedValue)}) para seu primeiro pedido?`;
 
     return {
       id: `offer_${customer.id}_first_order`,
@@ -346,13 +373,13 @@ export function buildCustomerOfferSuggestion(
       offerTitle,
       offerSummary: secondary
         ? `Conversão de primeiro pedido combinando ${primary.name} e ${secondary.name}.`
-        : `Oferta inicial de ${formatPackages(recommendedProducts[0].packages)} de ${primary.name}.`,
+        : `Oferta inicial de ${primaryQtyText} de ${primary.name}.`,
       crmReason: feedbackCutHint
         ? `Contato cadastrado sem pedido no CRM · Demonstrou interesse em ${feedbackCutHint}.`
         : `Cadastro sem compras registradas no CRM (${customer.segment}).`,
       recommendedProducts,
       suggestedValue,
-      stockStatusText: `${formatPackages(primary.stockKg)} de ${primary.name} em estoque`,
+      stockStatusText: `${formatQuantityByUnit(primary.stockKg, primary.unitLabel)} de ${primary.name} em estoque`,
       hasInStockProducts: primary.stockKg > 0,
       ownerPartnerName,
       whatsappMessage: msg,
@@ -374,12 +401,14 @@ export function buildCustomerOfferSuggestion(
             name: favoriteProduct.name,
             packages: Math.max(1, baseQty - 1),
             unitPrice: favoriteProduct.pricePerKg,
+            unitLabel: favoriteProduct.unitLabel,
           },
           {
             id: secondActiveCut.id,
             name: secondActiveCut.name,
             packages: 1,
             unitPrice: secondActiveCut.pricePerKg,
+            unitLabel: secondActiveCut.unitLabel,
           },
         ]
       : [
@@ -388,6 +417,7 @@ export function buildCustomerOfferSuggestion(
             name: favoriteProduct.name,
             packages: baseQty,
             unitPrice: favoriteProduct.pricePerKg,
+            unitLabel: favoriteProduct.unitLabel,
           },
         ];
 
@@ -396,7 +426,14 @@ export function buildCustomerOfferSuggestion(
     0
   );
 
-  const msg = `Olá ${firstName}, tudo bem? ${senderIntro}! Como você já é cliente da casa, separamos prioridade no lote novo para seu próximo pedido: ${recommendedProducts.map((r) => `${formatPackages(r.packages)} de ${r.name}`).join(' + ')} (total ${formatBRL(suggestedValue)}). Quer que eu deixe reservado para você?`;
+  const msg = `Olá ${firstName}, tudo bem? ${senderIntro}! Como você já é cliente da casa, separamos prioridade no lote novo para seu próximo pedido: ${recommendedProducts.map((r) => `${formatQuantityByUnit(r.packages, r.unitLabel)} de ${r.name}`).join(' + ')} (total ${formatBRL(suggestedValue)}). Quer que eu deixe reservado para você?`;
+
+  const crmTotalText =
+    stats.productBreakdown.length > 0
+      ? stats.productBreakdown
+          .map((b) => formatQuantityByUnit(b.totalPackages, b.unitLabel || favoriteProduct.unitLabel))
+          .join(' + ')
+      : formatQuantityByUnit(stats.totalPackages, favoriteProduct.unitLabel);
 
   return {
     id: `offer_${customer.id}_loyalty`,
@@ -409,12 +446,12 @@ export function buildCustomerOfferSuggestion(
     offerTitle:
       recommendedProducts.length > 1
         ? `Kit Churrasco VIP (${recommendedProducts.map((r) => r.name.split(' ')[0]).join(' + ')})`
-        : `Upgrade de Volume: ${formatPackages(baseQty)} ${favoriteProduct.name}`,
+        : `Upgrade de Volume: ${formatQuantityByUnit(baseQty, favoriteProduct.unitLabel)} ${favoriteProduct.name}`,
     offerSummary: `Sugestão de aumento gradual de ticket acima da média atual (${formatBRL(stats.avgTicket)}).`,
-    crmReason: `${stats.ordersCount} pedido(s) · Ticket médio ${formatBRL(stats.avgTicket)} · Total de ${formatPackages(stats.totalPackages)}.`,
+    crmReason: `${stats.ordersCount} pedido(s) · Ticket médio ${formatBRL(stats.avgTicket)} · Total de ${crmTotalText}.`,
     recommendedProducts,
     suggestedValue,
-    stockStatusText: `${formatPackages(favoriteProduct.stockKg)} de ${favoriteProduct.name} em estoque`,
+    stockStatusText: `${formatQuantityByUnit(favoriteProduct.stockKg, favoriteProduct.unitLabel)} de ${favoriteProduct.name} em estoque`,
     hasInStockProducts: favoriteProduct.stockKg > 0,
     ownerPartnerName,
     whatsappMessage: msg,
